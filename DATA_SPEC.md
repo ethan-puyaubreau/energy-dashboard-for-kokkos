@@ -79,6 +79,14 @@ Constraints:
   "app_name": "energy_bench",
   "hostname": "compute-node-42",
   "kokkos_backend": "CUDA",
-  "start_epoch_ns": 1723500000000000000
+  "device_count": 1,
+  "start_epoch_ns": 1723500000000000000,
+  "mpi_rank": 0
 }
 ```
+
+`device_count` (number of GPUs sampled) and `mpi_rank` (present only under MPI or Slurm)
+are written by the reference connector. The analysis tool accepts them and does not use
+them. `kokkos_backend` is taken from the `KOKKOS_BACKEND` environment variable when set;
+otherwise the connector reports `CUDA` if NVML sees a GPU, whatever backend the
+application actually uses.
