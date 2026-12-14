@@ -23,7 +23,7 @@ cargo build --release
 ```
 
 The commands below call the binary `energy-dashboard-for-kokkos`. After a source build it is
-`target/release/energy-dashboard-for-kokkos`. Release archives published after v0.3.0 also
+`target/release/energy-dashboard-for-kokkos`. Release archives from v0.4.0 on also
 contain `examples/` and this tutorial: run the commands from the extracted directory, with
 `./energy-dashboard-for-kokkos`.
 
