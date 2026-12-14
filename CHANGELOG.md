@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - Zenodo DOI (10.5281/zenodo.22943410, all versions) in the README and `CITATION.cff`.
 - A tutorial, `docs/tutorial.md`, that reads a real ArborX DBSCAN trace from `examples/`
   step by step, with no GPU needed.
+- `device_count` and `mpi_rank`, written by the connector in `metadata.json`, are read
+  with the rest of the metadata instead of being skipped as unknown fields.
 
 ### Changed
 
@@ -96,6 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Trapezoidal energy integration and attribution per region and kernel.
 - Terminal report, Perfetto trace export and HTML report.
 
-[Unreleased]: https://github.com/ethan-puyaubreau/energy-dashboard-for-kokkos/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ethan-puyaubreau/energy-dashboard-for-kokkos/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ethan-puyaubreau/energy-dashboard-for-kokkos/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ethan-puyaubreau/energy-dashboard-for-kokkos/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ethan-puyaubreau/energy-dashboard-for-kokkos/releases/tag/v0.2.0
