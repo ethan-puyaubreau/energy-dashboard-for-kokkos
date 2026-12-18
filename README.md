@@ -54,6 +54,7 @@ accelerators are not sampled by the connector.
 | GPU | What was tested |
 | :--- | :--- |
 | NVIDIA GeForce RTX 3080 Ti (Ampere) | Connector and analysis, Ubuntu on WSL2, Kokkos 5.2.2 CUDA backend |
+| NVIDIA A100 SXM4 (Ampere) | Connector, driver 610.43, Kokkos 5.2.2 CUDA backend |
 | NVIDIA H100 NVL (Hopper) | Analysis of the 128 ArborX DBSCAN runs traced in 2025 and [published with the SMC 2025 poster](https://github.com/ethan-puyaubreau/smc2025-gpu-energy-poster#data-and-reproduction), converted to this format; one run is a regression test |
 
 ---
@@ -195,15 +196,27 @@ report the same device energy: do not sum device or total energies across ranks.
 
 ### Limits
 
+- The connector reads instant power when the driver provides it. Otherwise it reads
+  `nvmlDeviceGetPowerUsage`, which is a 1 s average on Ampere (except A100) and newer GPUs:
+  energy then moves from a region to the next one, even when both last 1 s. Versions 0.3.0
+  and 0.4.0 of the connector always use that call, and the RTX 3080 Ti trace in
+  [`examples/`](examples) was recorded that way. `power_sources` in `metadata.json` names
+  the reading used.
 - The connector samples power every 20 ms, but NVML itself refreshes the power
   reading only about every 100 ms, from the last 25 ms of each interval. Those figures
-  were measured on A100 and H100 GPUs (Yang, Adamek and Armour, SC24); other GPUs may
-  refresh differently, and the 100 ms floor is applied to every GPU trace. Kernels
-  shorter than that are not measured individually: their power is interpolated
-  between samples, and summing many launches only helps when they do not recur at
-  the same phase as the sensor window. Regions much longer than the refresh interval,
-  such as a solver phase or a whole algorithm, are measured reliably. The report
-  prints the share of events shorter than about 100 ms so this is never silent.
+  were measured on A100 and H100 GPUs (Yang, Adamek and Armour, SC24). Other GPUs refresh
+  differently (about every 20 ms on a Quadro GV100), but the 100 ms floor is applied to
+  every GPU trace. Kernels shorter than that are not measured individually: their power is
+  interpolated between samples, and summing many launches only helps when they do not recur
+  at the same phase as the sensor window. The report prints the share of events shorter
+  than about 100 ms so this is never silent.
+- The reading also arrives about 100 ms late, so regions longer than 100 ms are affected
+  too, and the report has no note for them. On an A100 that alternates load and sleep of
+  equal length (6 runs), the power of the load regions reads 2% below its settled level for
+  3 s regions, 6% below for 1 s and 16% below for 300 ms. At 100 ms the load regions read
+  less power than the sleep regions.
+- On an RTX 3080 Ti (driver 610.88), reading instant power every 20 ms makes the NVML
+  energy counter lose energy. Do not read that counter with another tool during a run.
 - Overlapping blocks share energy equally because a device reports a single power
   value. With the default Kokkos global fencing, kernels do not overlap and this
   rule never applies.
