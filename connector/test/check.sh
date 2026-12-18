@@ -40,5 +40,11 @@ readings nocuda ''
 expect 'no GPU is sampled' nocuda.log
 expect '"device_count": 0' nocuda/metadata.json
 
+# A quote and a backslash in a name must not break the JSON.
+cp "$smoke" "$dir/a\"b\\c"
+smoke=$dir/a\"b\\c trace names 'KOKKOS_BACKEND=x"y'
+expect '"app_name": "a\"b\\c"' names/metadata.json
+expect '"kokkos_backend": "x\"y"' names/metadata.json
+
 [ $failed = 0 ] && echo "all checks passed"
 exit $failed

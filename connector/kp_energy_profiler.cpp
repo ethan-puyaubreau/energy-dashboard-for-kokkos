@@ -354,6 +354,24 @@ void sampler_loop() {
 }
 
 /**
+ * @brief Escapes a string for use inside a JSON string literal.
+ */
+std::string escape_json(const std::string &text) {
+  std::string escaped;
+  for (char c : text) {
+    if (static_cast<unsigned char>(c) < 0x20) {
+      char code[7];
+      std::snprintf(code, sizeof(code), "\\u%04x", c);
+      escaped += code;
+      continue;
+    }
+    if (c == '"' || c == '\\') escaped += '\\';
+    escaped += c;
+  }
+  return escaped;
+}
+
+/**
  * @brief Writes session metadata JSON according to V1 specification.
  */
 void write_metadata() {
@@ -361,9 +379,9 @@ void write_metadata() {
   if (meta.is_open()) {
     meta << "{\n"
          << "  \"spec_version\": \"1.0\",\n"
-         << "  \"app_name\": \"" << get_current_app_name() << "\",\n"
-         << "  \"hostname\": \"" << get_current_hostname() << "\",\n"
-         << "  \"kokkos_backend\": \"" << detect_backend() << "\",\n"
+         << "  \"app_name\": \"" << escape_json(get_current_app_name()) << "\",\n"
+         << "  \"hostname\": \"" << escape_json(get_current_hostname()) << "\",\n"
+         << "  \"kokkos_backend\": \"" << escape_json(detect_backend()) << "\",\n"
          << "  \"device_count\": " << g_nvml_devices.size() << ",\n"
          << "  \"power_sources\": [";
     for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
