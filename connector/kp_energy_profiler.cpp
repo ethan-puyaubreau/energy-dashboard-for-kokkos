@@ -11,22 +11,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <mutex>
-#include <nvml.h>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 #include <unistd.h>
 
-// The NVML header defines this field from CUDA 12.2 on.
-#ifndef NVML_FI_DEV_POWER_INSTANT
-#define NVML_FI_DEV_POWER_INSTANT 186
-#endif
+#include "gpu_sensor.hpp"
 
 namespace KokkosTools::EnergyProfiler {
 
@@ -90,24 +86,9 @@ std::ofstream g_events_file;
 std::ofstream g_power_file;
 
 /**
- * @brief GPU sampled by the connector and the power reading used for it.
- */
-struct GpuDevice {
-  nvmlDevice_t handle;
-  unsigned int index;  // NVML index, not the number CUDA gives after CUDA_VISIBLE_DEVICES
-  std::string uuid;
-  bool instant;  // false: nvmlDeviceGetPowerUsage, for drivers without the instant field
-};
-
-/**
  * @brief The GPU this process uses, or empty when it uses none.
  */
-std::vector<GpuDevice> g_nvml_devices;
-
-/**
- * @brief Flag indicating if NVML was successfully initialized.
- */
-bool g_nvml_ok = false;
+std::optional<GpuSensor::Gpu> g_gpu;
 
 /**
  * @brief Monotonically increasing unique event identifier generator.
@@ -260,8 +241,8 @@ std::string detect_backend() {
   if (backend_env && *backend_env) {
     return std::string(backend_env);
   }
-  if (g_nvml_ok && !g_nvml_devices.empty()) {
-    return "CUDA";
+  if (g_gpu) {
+    return g_gpu->runtime;
   }
   if (std::getenv("OMP_NUM_THREADS") || std::getenv("OMP_PROC_BIND")) {
     return "OPENMP";
@@ -270,72 +251,17 @@ std::string detect_backend() {
 }
 
 /**
- * @brief Reads the instantaneous GPU power through the NVML field API.
- *
- * nvmlDeviceGetPowerUsage returns a 1 s average on Ampere (except GA100) and newer GPUs,
- * which moves energy from one region to the next.
- * @param dev NVML device handle.
- * @param power_mw Receives the power in milliwatts.
- * @return False if the device or the driver does not provide the field.
- */
-bool read_instant_power(nvmlDevice_t dev, unsigned int *power_mw) {
-  nvmlFieldValue_t field{};  // scopeId 0 is the GPU alone, not the whole module
-  field.fieldId = NVML_FI_DEV_POWER_INSTANT;
-  if (nvmlDeviceGetFieldValues(dev, 1, &field) != NVML_SUCCESS ||
-      field.nvmlReturn != NVML_SUCCESS ||
-      field.valueType != NVML_VALUE_TYPE_UNSIGNED_INT) {
-    return false;
-  }
-  *power_mw = field.value.uiVal;
-  return true;
-}
-
-/**
- * @brief CUDA device number of the sampled GPU, or -1 when there is none.
- */
-int g_cuda_device = -1;
-
-/**
- * @brief Finds the UUID of the GPU behind the current CUDA context.
- *
- * Kokkos creates its CUDA context before it loads the tools. The CUDA driver library is
- * looked up in the process instead of linked, so the connector builds and runs without CUDA.
- * @return UUID in the NVML format, or an empty string when the process has no CUDA context.
- */
-std::string find_cuda_gpu_uuid() {
-  void *cuda = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_NOLOAD);
-  if (!cuda) return "";
-  auto get_device = reinterpret_cast<int (*)(int *)>(dlsym(cuda, "cuCtxGetDevice"));
-  auto get_uuid = reinterpret_cast<int (*)(unsigned char *, int)>(dlsym(cuda, "cuDeviceGetUuid"));
-  unsigned char bytes[16];
-  int device = -1;
-  std::string uuid;
-  if (get_device && get_uuid && get_device(&device) == 0 && get_uuid(bytes, device) == 0) {
-    g_cuda_device = device;
-    uuid = "GPU-";
-    for (int i = 0; i < 16; ++i) {
-      char hex[3];
-      std::snprintf(hex, sizeof(hex), "%02x", bytes[i]);
-      if (i == 4 || i == 6 || i == 8 || i == 10) uuid += '-';
-      uuid += hex;
-    }
-  }
-  dlclose(cuda);
-  return uuid;
-}
-
-/**
- * @brief Warns once when a kernel runs on a CUDA device that is not sampled.
+ * @brief Warns once when a kernel runs on a GPU that is not sampled.
  * @param dev_id Kokkos Tools device id: 8 bits of backend, 7 of device, 17 of instance.
  */
 void check_kernel_device(uint32_t dev_id) {
   static std::atomic<bool> warned{false};
-  constexpr uint32_t cuda_backend = 2;
   const int device = (dev_id >> 17) & 0x7f;
-  if (g_cuda_device < 0 || dev_id >> 24 != cuda_backend || device == g_cuda_device) return;
+  if (!g_gpu || dev_id >> 24 != g_gpu->kokkos_backend || device == g_gpu->runtime_device) return;
   if (!warned.exchange(true)) {
-    std::cerr << "[energy-dashboard-connector] Warning: a kernel runs on CUDA device " << device
-              << ", but only device " << g_cuda_device << " is sampled\n";
+    std::cerr << "[energy-dashboard-connector] Warning: a kernel runs on " << g_gpu->runtime
+              << " device " << device << ", but only device " << g_gpu->runtime_device
+              << " is sampled\n";
   }
 }
 
@@ -349,16 +275,11 @@ void sampler_loop() {
   while (g_running) {
     next_tick += interval;
 
-    if (g_nvml_ok && g_power_file.is_open()) {
+    if (g_gpu && g_power_file.is_open()) {
       uint64_t ts = now_ns();
-      for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
-        unsigned int power_mw = 0;
-        const GpuDevice &gpu = g_nvml_devices[i];
-        if (gpu.instant ? read_instant_power(gpu.handle, &power_mw)
-                        : nvmlDeviceGetPowerUsage(gpu.handle, &power_mw) == NVML_SUCCESS) {
-          double watts = static_cast<double>(power_mw) / 1000.0;
-          g_power_file << ts << ",GPU," << gpu.index << "," << watts << ",\n";
-        }
+      double watts = 0.0;
+      if (GpuSensor::read(&watts)) {
+        g_power_file << ts << ",GPU," << g_gpu->index << "," << watts << ",\n";
       }
       g_power_file.flush();
     }
@@ -389,6 +310,7 @@ std::string escape_json(const std::string &text) {
  * @brief Writes session metadata JSON according to V1 specification.
  */
 void write_metadata() {
+  auto quote = [](const std::string &text) { return '"' + escape_json(text) + '"'; };
   std::ofstream meta(g_out_dir + "/metadata.json");
   if (meta.is_open()) {
     meta << "{\n"
@@ -396,17 +318,9 @@ void write_metadata() {
          << "  \"app_name\": \"" << escape_json(get_current_app_name()) << "\",\n"
          << "  \"hostname\": \"" << escape_json(get_current_hostname()) << "\",\n"
          << "  \"kokkos_backend\": \"" << escape_json(detect_backend()) << "\",\n"
-         << "  \"device_count\": " << g_nvml_devices.size() << ",\n"
-         << "  \"power_sources\": [";
-    for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
-      meta << (i ? ", " : "")
-           << (g_nvml_devices[i].instant ? "\"nvml_power_instant\"" : "\"nvml_power_usage\"");
-    }
-    meta << "],\n  \"gpu_uuids\": [";
-    for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
-      meta << (i ? ", " : "") << '"' << g_nvml_devices[i].uuid << '"';
-    }
-    meta << "],\n"
+         << "  \"device_count\": " << (g_gpu ? 1 : 0) << ",\n"
+         << "  \"power_sources\": [" << (g_gpu ? quote(g_gpu->source) : "") << "],\n"
+         << "  \"gpu_uuids\": [" << (g_gpu ? quote(g_gpu->uuid) : "") << "],\n"
          << "  \"start_epoch_ns\": " << now_ns();
     if (g_mpi_rank >= 0) {
       meta << ",\n  \"mpi_rank\": " << g_mpi_rank;
@@ -541,7 +455,7 @@ void pop_event(uint64_t kID) {
 }
 
 /**
- * @brief Initializes output paths, streams, NVML devices, and sampling thread.
+ * @brief Initializes output paths, streams, the GPU sensor, and sampling thread.
  */
 void init() {
   const char *out_env = std::getenv("KOKKOS_TOOLS_OUTPUT_PATH");
@@ -571,26 +485,11 @@ void init() {
     g_power_file << "timestamp_ns,domain,device_id,power_watts,energy_joules\n";
   }
 
-  // Init NVML before generating metadata
-  if (nvmlInit() == NVML_SUCCESS) {
-    const std::string uuid = find_cuda_gpu_uuid();
-    nvmlDevice_t dev;
-    unsigned int index = 0;
-    if (!uuid.empty() && nvmlDeviceGetHandleByUUID(uuid.c_str(), &dev) == NVML_SUCCESS &&
-        nvmlDeviceGetIndex(dev, &index) == NVML_SUCCESS) {
-      unsigned int power_mw = 0;
-      g_nvml_devices.push_back({dev, index, uuid, read_instant_power(dev, &power_mw)});
-      g_nvml_ok = true;
-      std::cout << "[energy-dashboard-connector] Sampling GPU " << index << " (" << uuid << ")\n";
-    } else if (uuid.empty()) {
-      std::cerr << "[energy-dashboard-connector] Warning: this process has no CUDA device, "
-                   "no GPU is sampled\n";
-    } else {
-      std::cerr << "[energy-dashboard-connector] Warning: NVML does not know GPU " << uuid
-                << ", no GPU is sampled\n";
-    }
-  } else {
-    std::cerr << "[energy-dashboard-connector] Warning: NVML init failed, running without GPU telemetry\n";
+  // Open the sensor before generating metadata
+  g_gpu = GpuSensor::open();
+  if (g_gpu) {
+    std::cout << "[energy-dashboard-connector] Sampling GPU " << g_gpu->index << " ("
+              << g_gpu->uuid << ")\n";
   }
 
   write_metadata();
@@ -623,8 +522,8 @@ void finalize() {
     g_writer_thread.join();
   }
 
-  if (g_nvml_ok) {
-    nvmlShutdown();
+  if (g_gpu) {
+    GpuSensor::close();
   }
 
   // Close the events still open, then write everything left in the buffers

@@ -85,7 +85,7 @@ The resulting standalone binary is located at `target/release/energy-dashboard-f
 
 ### 2. Generate a trace with the profiling connector
 
-The KokkosP connector is in [`connector/`](connector): a single C++ file whose only
+The KokkosP connector is in [`connector/`](connector): a few C++ files whose only
 dependency is NVML. It writes the trace format described in [DATA_SPEC.md](DATA_SPEC.md).
 CI builds it against an NVML stub, traces a simulated Kokkos run with it and analyzes the
 result. The upstream pull requests

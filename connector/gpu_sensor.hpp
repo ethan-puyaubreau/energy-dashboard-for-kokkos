@@ -1,0 +1,39 @@
+// The GPU reading behind the connector. CMake compiles one backend per build:
+// sensor_nvml.cpp.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+namespace KokkosTools::EnergyProfiler::GpuSensor {
+
+/**
+ * @brief The GPU this process uses, and how it is read.
+ */
+struct Gpu {
+  unsigned int index;       // index in the vendor tool (nvidia-smi), not in the Kokkos runtime
+  std::string uuid;
+  const char *source;       // name of the reading, for power_sources in metadata.json
+  const char *runtime;      // CUDA
+  uint32_t kokkos_backend;  // backend number in the device ids of the Kokkos Tools callbacks
+  int runtime_device;       // device number in that runtime
+};
+
+/**
+ * @brief Finds the GPU the process uses and picks its reading. Call it once.
+ * @return Empty, after a warning on stderr, when there is no GPU to read.
+ */
+std::optional<Gpu> open();
+
+/**
+ * @brief Reads the power in watts of the GPU that open() returned.
+ */
+bool read(double *value);
+
+/**
+ * @brief Releases the vendor library. Call it only when open() returned a GPU.
+ */
+void close();
+
+} // namespace KokkosTools::EnergyProfiler::GpuSensor
