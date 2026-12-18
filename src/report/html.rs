@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::engine::TraceAnalysis;
 use crate::model::Trace;
-use crate::report::sampling_note;
+use crate::report::{gap_note, sampling_note};
 
 /// Plotly bundle embedded so the report renders without network access.
 const PLOTLY_JS: &str = include_str!("../../assets/plotly-2.35.2.min.js");
@@ -97,9 +97,11 @@ pub fn export_html_report<P: AsRef<Path>>(
     let app_name = escape_html(app_name);
     let hostname = escape_html(hostname);
     let timeline_traces_json = script_json(&timeline_traces)?;
-    let note_html = sampling_note(analysis)
+    let note_html: String = [sampling_note(analysis), gap_note(analysis)]
+        .into_iter()
+        .flatten()
         .map(|note| format!(r#"<p class="note">Note: {note}</p>"#))
-        .unwrap_or_default();
+        .collect();
     let region_names_json = script_json(&region_names)?;
     let region_energies_json = script_json(&region_energies)?;
 

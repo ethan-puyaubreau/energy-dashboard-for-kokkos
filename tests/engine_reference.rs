@@ -5,6 +5,7 @@
 
 use energy_dashboard_for_kokkos::engine::{analyze_trace, RegionMetrics, TraceAnalysis};
 use energy_dashboard_for_kokkos::model::{DeviceDomain, Event, PowerSample, RegionCategory, Trace};
+use energy_dashboard_for_kokkos::report::render_terminal_report;
 
 /// Start of the traces, a realistic UNIX time to catch any loss of precision.
 const EPOCH_NS: u64 = 1_790_000_000_000_000_000;
@@ -283,4 +284,80 @@ fn blocks_with_equal_energy_keep_the_order_of_the_trace() {
 
     let order: Vec<_> = analysis.regions.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(order, names);
+}
+
+/// Render the terminal report and return its note lines.
+fn notes(events: Vec<Event>, samples: Vec<PowerSample>) -> Vec<String> {
+    let trace = Trace::new(None, events, samples);
+    render_terminal_report(&trace, &analyze_trace(&trace))
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Note: ").map(String::from))
+        .collect()
+}
+
+/// One reading every 0.1 s from `from` to `to`, in tenths of a second.
+fn every_tenth(device_id: u32, from: u32, to: u32) -> Vec<PowerSample> {
+    let points: Vec<_> = (from..=to).map(|t| (f64::from(t) / 10.0, 100.0)).collect();
+    series(DeviceDomain::Gpu, device_id, &points)
+}
+
+#[test]
+fn a_single_reading_is_not_a_measurement() {
+    let notes = notes(
+        vec![region(1, 0, "Kernel", 0.0, 10.0)],
+        gpu(&[(1.0, 300.0)]),
+    );
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].starts_with("1 of 1 events overlap a gap in the power readings (longest 9.000 s)")
+    );
+}
+
+#[test]
+fn events_over_missing_readings_are_counted() {
+    // No reading from 1 s to 9 s
+    let mut samples = every_tenth(0, 0, 10);
+    samples.extend(every_tenth(0, 90, 100));
+    let events = vec![
+        region(1, 0, "Measured", 0.0, 1.0),
+        region(2, 0, "Inside", 2.0, 8.0),
+        region(3, 0, "AcrossEnd", 8.5, 9.5),
+        region(4, 0, "Measured", 9.5, 10.0),
+    ];
+    let notes = notes(events, samples);
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].starts_with("2 of 4 events overlap a gap in the power readings (longest 8.000 s)")
+    );
+}
+
+#[test]
+fn a_device_that_stops_answering_is_a_gap() {
+    let mut samples = every_tenth(0, 0, 50);
+    samples.extend(every_tenth(1, 0, 20));
+    let events = vec![
+        region(1, 0, "Before", 0.0, 2.0),
+        region(2, 0, "After", 2.0, 5.0),
+    ];
+    let notes = notes(events, samples);
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].starts_with("1 of 2 events overlap a gap in the power readings (longest 3.000 s)")
+    );
+}
+
+#[test]
+fn late_readings_are_not_a_gap() {
+    // Two readings 0.5 s apart, exactly five sampling periods
+    let mut samples = every_tenth(0, 0, 10);
+    samples.extend(every_tenth(0, 15, 25));
+    assert!(notes(vec![region(1, 0, "Kernel", 0.0, 2.5)], samples).is_empty());
+}
+
+#[test]
+fn a_gap_outside_every_event_is_not_reported() {
+    let mut samples = every_tenth(0, 0, 10);
+    samples.extend(every_tenth(0, 50, 60));
+    let events = vec![region(1, 0, "A", 0.0, 1.0), region(2, 0, "B", 5.0, 6.0)];
+    assert!(notes(events, samples).is_empty());
 }

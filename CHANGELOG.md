@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `power_sources` in `metadata.json` names the NVML reading used for each GPU.
+- A note in the terminal and HTML reports when events overlap a gap in the power readings:
+  more than five sampling periods without a reading, or a device with a single reading.
+  Before, such energies were printed like measured ones.
 
 ### Changed
 
