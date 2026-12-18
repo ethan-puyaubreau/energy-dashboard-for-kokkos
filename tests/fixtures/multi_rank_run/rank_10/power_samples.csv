@@ -1,0 +1,3 @@
+timestamp_ns,domain,device_id,power_watts,energy_joules
+0,GPU,0,300.0,
+4000000000,GPU,0,300.0,

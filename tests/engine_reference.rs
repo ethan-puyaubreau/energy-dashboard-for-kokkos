@@ -1,0 +1,205 @@
+//! Reference tests of the attribution engine.
+//!
+//! Every expected value is worked out by hand in the comments, from the trapezoidal rule
+//! and the attribution rules of the README.
+
+use energy_dashboard_for_kokkos::engine::{analyze_trace, RegionMetrics, TraceAnalysis};
+use energy_dashboard_for_kokkos::model::{DeviceDomain, Event, PowerSample, RegionCategory, Trace};
+
+/// Start of the traces, a realistic UNIX time to catch any loss of precision.
+const EPOCH_NS: u64 = 1_790_000_000_000_000_000;
+
+fn ns(sec: f64) -> u64 {
+    EPOCH_NS + (sec * 1e9) as u64
+}
+
+fn region(id: u64, parent_id: u64, name: &str, start_sec: f64, end_sec: f64) -> Event {
+    Event {
+        id,
+        parent_id,
+        name: name.to_string(),
+        category: RegionCategory::UserRegion,
+        start_ns: ns(start_sec),
+        end_ns: ns(end_sec),
+    }
+}
+
+/// Power samples of one device, from (seconds, Watts) pairs.
+fn series(domain: DeviceDomain, device_id: u32, points: &[(f64, f64)]) -> Vec<PowerSample> {
+    points
+        .iter()
+        .map(|&(sec, power_watts)| PowerSample {
+            timestamp_ns: ns(sec),
+            domain,
+            device_id,
+            power_watts,
+            energy_joules: None,
+        })
+        .collect()
+}
+
+fn gpu(points: &[(f64, f64)]) -> Vec<PowerSample> {
+    series(DeviceDomain::Gpu, 0, points)
+}
+
+/// Analyze a trace and check that each Joule is counted exactly once.
+fn analyze(events: Vec<Event>, samples: Vec<PowerSample>) -> TraceAnalysis {
+    let analysis = analyze_trace(&Trace::new(None, events, samples));
+    let exclusive: f64 = analysis
+        .regions
+        .iter()
+        .map(|r| r.exclusive_energy_joules)
+        .sum();
+    assert_close(
+        exclusive + analysis.idle_energy_joules,
+        analysis.total_trace_energy_joules,
+    );
+    analysis
+}
+
+fn find<'a>(analysis: &'a TraceAnalysis, name: &str) -> &'a RegionMetrics {
+    analysis.regions.iter().find(|r| r.name == name).unwrap()
+}
+
+fn assert_close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 1e-6,
+        "expected {expected}, got {actual}"
+    );
+}
+
+/// Check the inclusive and exclusive energy of a block, in Joules.
+fn assert_energy(analysis: &TraceAnalysis, name: &str, inclusive: f64, exclusive: f64) {
+    let r = find(analysis, name);
+    assert_close(r.inclusive_energy_joules, inclusive);
+    assert_close(r.exclusive_energy_joules, exclusive);
+}
+
+#[test]
+fn nested_regions_four_levels_deep() {
+    // Power is 100 * t Watts, so the energy from a to b is 50 * (b^2 - a^2) Joules.
+    let events = vec![
+        region(1, 0, "A", 0.0, 8.0), // 50 * 64 = 3200
+        region(2, 1, "B", 1.0, 7.0), // 50 * 48 = 2400
+        region(3, 2, "C", 2.0, 5.0), // 50 * 21 = 1050
+        region(4, 3, "D", 3.0, 4.0), // 50 * 7 = 350
+        region(5, 2, "E", 5.5, 6.5), // 50 * 12 = 600
+    ];
+    let analysis = analyze(events, gpu(&[(0.0, 0.0), (8.0, 800.0)]));
+
+    assert_energy(&analysis, "A", 3200.0, 800.0); // minus B
+    assert_energy(&analysis, "B", 2400.0, 750.0); // minus C and E
+    assert_energy(&analysis, "C", 1050.0, 700.0); // minus D
+    assert_energy(&analysis, "D", 350.0, 350.0);
+    assert_energy(&analysis, "E", 600.0, 600.0);
+    assert_close(find(&analysis, "A").avg_power_watts, 400.0);
+    assert_close(find(&analysis, "B").energy_percentage, 750.0 / 32.0);
+}
+
+#[test]
+fn trapezoids_with_uneven_samples() {
+    // Energy between samples: 100, 100, 625 and 200 J, 1025 J in total.
+    let samples = gpu(&[
+        (0.0, 100.0),
+        (1.0, 100.0),
+        (1.5, 300.0),
+        (4.0, 200.0),
+        (6.0, 0.0),
+    ]);
+    let events = vec![
+        // 0.5 s at 100 W, two whole intervals, then 1 s from 200 W to 100 W
+        region(1, 0, "Wide", 0.5, 5.0), // 50 + 100 + 625 + 150 = 925
+        // Inside one interval, from 280 W to 240 W
+        region(2, 1, "Narrow", 2.0, 3.0), // 260
+    ];
+    let analysis = analyze(events, samples);
+
+    assert_energy(&analysis, "Wide", 925.0, 665.0);
+    assert_energy(&analysis, "Narrow", 260.0, 260.0);
+    assert_close(analysis.total_trace_energy_joules, 1025.0);
+    assert_close(analysis.idle_energy_joules, 100.0); // 50 J on each side
+    assert_close(analysis.idle_duration_sec, 1.5);
+}
+
+#[test]
+fn regions_outside_the_sampled_range_hold_the_nearest_sample() {
+    // Sampled from 2 s to 4 s only: 100 W before, 300 W after.
+    let events = vec![
+        region(1, 0, "Before", 0.0, 1.0),      // 100
+        region(2, 0, "AcrossStart", 1.0, 3.0), // 100 + 150
+        region(3, 0, "AcrossEnd", 3.0, 5.0),   // 250 + 300
+        region(4, 0, "After", 5.0, 6.0),       // 300
+    ];
+    let analysis = analyze(events, gpu(&[(2.0, 100.0), (4.0, 300.0)]));
+
+    assert_energy(&analysis, "Before", 100.0, 100.0);
+    assert_energy(&analysis, "AcrossStart", 250.0, 250.0);
+    assert_energy(&analysis, "AcrossEnd", 550.0, 550.0);
+    assert_energy(&analysis, "After", 300.0, 300.0);
+    assert_close(analysis.total_trace_duration_sec, 6.0);
+    assert_close(analysis.total_trace_energy_joules, 1200.0);
+}
+
+#[test]
+fn zero_length_events_get_no_energy() {
+    let events = vec![
+        region(1, 0, "Parent", 0.0, 2.0),
+        region(2, 1, "Empty", 1.0, 1.0),
+        region(3, 1, "Empty", 2.0, 2.0),
+        region(4, 1, "Kernel", 1.0, 2.0),
+        region(5, 0, "Empty", 3.0, 3.0),
+    ];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (4.0, 100.0)]));
+
+    assert_energy(&analysis, "Parent", 200.0, 100.0);
+    assert_energy(&analysis, "Kernel", 100.0, 100.0);
+    assert_energy(&analysis, "Empty", 0.0, 0.0);
+    assert_eq!(find(&analysis, "Empty").call_count, 3);
+    assert_eq!(find(&analysis, "Empty").avg_power_watts, 0.0);
+    assert_close(analysis.idle_energy_joules, 200.0);
+}
+
+#[test]
+fn overlapping_events_of_two_threads_share_energy() {
+    let events = vec![
+        // First thread
+        region(1, 0, "A", 0.0, 4.0),
+        region(2, 1, "AChild", 1.0, 3.0),
+        // Second thread
+        region(3, 0, "B", 2.0, 5.0),
+    ];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (5.0, 100.0)]));
+
+    // Second by second: A, AChild, AChild and B, A and B, B
+    assert_energy(&analysis, "A", 300.0, 150.0);
+    assert_energy(&analysis, "AChild", 150.0, 150.0);
+    assert_energy(&analysis, "B", 200.0, 200.0);
+    assert_close(analysis.idle_energy_joules, 0.0);
+}
+
+#[test]
+fn devices_with_their_own_sampling_times_are_summed() {
+    // The window is 0 s to 4 s. The second GPU is sampled from 1 s to 3 s only.
+    let mut samples = gpu(&[(0.0, 100.0), (1.5, 100.0), (4.0, 100.0)]);
+    samples.extend(series(DeviceDomain::Gpu, 1, &[(1.0, 0.0), (3.0, 200.0)]));
+    samples.extend(series(DeviceDomain::CpuPkg, 0, &[(0.5, 50.0), (3.5, 50.0)]));
+    let analysis = analyze(vec![region(1, 0, "Step", 2.0, 4.0)], samples);
+
+    // GPU 0: 200, GPU 1: 150 up to 3 s then 200, CPU: 100
+    assert_energy(&analysis, "Step", 650.0, 650.0);
+
+    let devices: Vec<_> = analysis
+        .devices
+        .iter()
+        .map(|d| (d.domain, d.device_id, d.energy_joules.round()))
+        .collect();
+    assert_eq!(
+        devices,
+        vec![
+            (DeviceDomain::Gpu, 0, 400.0),
+            (DeviceDomain::CpuPkg, 0, 200.0),
+            (DeviceDomain::Gpu, 1, 400.0), // 0 + 200 + 200
+        ]
+    );
+    assert_close(analysis.total_trace_energy_joules, 1000.0);
+}
