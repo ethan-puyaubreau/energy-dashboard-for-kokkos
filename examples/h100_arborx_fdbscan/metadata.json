@@ -1,6 +1,6 @@
 {
   "spec_version": "1.0",
   "app_name": "ArborX DBSCAN (fdbscan), SMC 2025 poster run",
-  "hostname": "H100 NVL node",
+  "hostname": "H100 PCIe node",
   "kokkos_backend": "CUDA"
 }

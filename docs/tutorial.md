@@ -1,6 +1,6 @@
 # Tutorial: where does the energy of an ArborX DBSCAN run go?
 
-This tutorial reads a trace recorded on an NVIDIA H100 NVL while
+This tutorial reads a trace recorded on an NVIDIA H100 PCIe while
 [ArborX](https://github.com/arborx/ArborX) clustered points with DBSCAN. The trace ships in
 [`examples/`](../examples), so you need neither a GPU nor Kokkos, only the tool. It takes
 about ten minutes.
