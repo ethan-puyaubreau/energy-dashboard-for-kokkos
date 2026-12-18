@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `power_sources` in `metadata.json` names the NVML reading used for each GPU.
 
+### Changed
+
+- A trace whose `spec_version` is not 1.x is refused with an error. Before, it was read
+  as if it were version 1. A trace without `metadata.json` is still accepted.
+
 ### Fixed
 
 - The connector no longer reads a 1 s power average on Ampere (except A100) and newer GPUs.

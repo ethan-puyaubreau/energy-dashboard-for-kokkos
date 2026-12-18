@@ -65,6 +65,14 @@ pub fn load_trace_dir<P: AsRef<Path>>(dir: P) -> Result<Trace> {
             .with_context(|| format!("Failed to open metadata file: {}", meta_path.display()))?;
         let meta: Metadata = serde_json::from_reader(file)
             .with_context(|| format!("Malformed JSON in metadata file: {}", meta_path.display()))?;
+        // A minor version only adds to the format, a major one changes its meaning
+        if meta.spec_version.split('.').next() != Some("1") {
+            anyhow::bail!(
+                "Unsupported trace format version \"{}\" in {}, only version 1 is supported",
+                meta.spec_version,
+                meta_path.display()
+            );
+        }
         Some(meta)
     } else {
         None
@@ -106,6 +114,37 @@ mod tests {
         )
         .unwrap();
         assert!(load_trace_dir(dir.path()).is_err());
+    }
+
+    #[test]
+    fn test_only_version_1_of_the_format_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("events.csv"),
+            "id,parent_id,name,category,start_ns,end_ns\n1,0,Main,USER_REGION,100,500\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("power_samples.csv"),
+            "timestamp_ns,domain,device_id,power_watts\n100,GPU,0,250.0\n",
+        )
+        .unwrap();
+
+        for (version, accepted) in [
+            ("1.0", true),
+            ("1.1", true),
+            ("2.0", false),
+            ("10.0", false),
+            ("", false),
+        ] {
+            std::fs::write(
+                dir.path().join("metadata.json"),
+                format!(r#"{{"spec_version": "{version}"}}"#),
+            )
+            .unwrap();
+            let loaded = load_trace_dir(dir.path());
+            assert_eq!(loaded.is_ok(), accepted, "version {version:?}");
+        }
     }
 
     #[test]
