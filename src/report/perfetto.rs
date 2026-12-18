@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::fs::File;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use crate::model::{Event, Trace};
@@ -44,12 +44,14 @@ fn assign_tracks(events: &[Event]) -> Vec<usize> {
 /// Can be loaded directly into <https://ui.perfetto.dev> or `chrome://tracing`.
 pub fn export_perfetto_trace<P: AsRef<Path>>(trace: &Trace, out_path: P) -> Result<()> {
     let out_path = out_path.as_ref();
-    let mut file = File::create(out_path).with_context(|| {
+    let file = File::create(out_path).with_context(|| {
         format!(
             "Failed to create Perfetto trace file: {}",
             out_path.display()
         )
     })?;
+    // The serializer writes a few bytes at a time
+    let mut file = BufWriter::new(file);
 
     // Determine baseline timestamp (microseconds)
     let min_ts_ns = trace.time_bounds().map_or(0, |(min, _)| min);

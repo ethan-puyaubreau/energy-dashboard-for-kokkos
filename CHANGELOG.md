@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call.
 - An event with `id` 0 is no longer taken as the parent of every root event.
 - Blocks with equal energy no longer change order from one analysis to the next.
+- The Perfetto export no longer writes its file a few bytes at a time. A trace of 57,000
+  events takes 0.4 s instead of 16 s on Windows.
 
 ## [0.4.0] - 2026-12-16
 
