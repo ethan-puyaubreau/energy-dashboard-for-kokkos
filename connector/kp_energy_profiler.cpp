@@ -19,6 +19,11 @@
 #include <vector>
 #include <unistd.h>
 
+// The NVML header defines this field from CUDA 12.2 on.
+#ifndef NVML_FI_DEV_POWER_INSTANT
+#define NVML_FI_DEV_POWER_INSTANT 186
+#endif
+
 namespace KokkosTools::EnergyProfiler {
 
 void finalize();
@@ -70,9 +75,17 @@ std::ofstream g_events_file;
 std::ofstream g_power_file;
 
 /**
- * @brief Handles to all available physical GPUs discovered by NVML.
+ * @brief GPU discovered by NVML and the power reading used for it.
  */
-std::vector<nvmlDevice_t> g_nvml_devices;
+struct GpuDevice {
+  nvmlDevice_t handle;
+  bool instant;  // false: nvmlDeviceGetPowerUsage, for drivers without the instant field
+};
+
+/**
+ * @brief All available physical GPUs discovered by NVML.
+ */
+std::vector<GpuDevice> g_nvml_devices;
 
 /**
  * @brief Flag indicating if NVML was successfully initialized.
@@ -239,6 +252,27 @@ std::string detect_backend() {
 }
 
 /**
+ * @brief Reads the instantaneous GPU power through the NVML field API.
+ *
+ * nvmlDeviceGetPowerUsage returns a 1 s average on Ampere (except GA100) and newer GPUs,
+ * which moves energy from one region to the next.
+ * @param dev NVML device handle.
+ * @param power_mw Receives the power in milliwatts.
+ * @return False if the device or the driver does not provide the field.
+ */
+bool read_instant_power(nvmlDevice_t dev, unsigned int *power_mw) {
+  nvmlFieldValue_t field{};  // scopeId 0 is the GPU alone, not the whole module
+  field.fieldId = NVML_FI_DEV_POWER_INSTANT;
+  if (nvmlDeviceGetFieldValues(dev, 1, &field) != NVML_SUCCESS ||
+      field.nvmlReturn != NVML_SUCCESS ||
+      field.valueType != NVML_VALUE_TYPE_UNSIGNED_INT) {
+    return false;
+  }
+  *power_mw = field.value.uiVal;
+  return true;
+}
+
+/**
  * @brief Telemetry sampling loop capturing physical GPU power without cumulative drift.
  */
 void sampler_loop() {
@@ -252,7 +286,9 @@ void sampler_loop() {
       uint64_t ts = now_ns();
       for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
         unsigned int power_mw = 0;
-        if (nvmlDeviceGetPowerUsage(g_nvml_devices[i], &power_mw) == NVML_SUCCESS) {
+        const GpuDevice &gpu = g_nvml_devices[i];
+        if (gpu.instant ? read_instant_power(gpu.handle, &power_mw)
+                        : nvmlDeviceGetPowerUsage(gpu.handle, &power_mw) == NVML_SUCCESS) {
           double watts = static_cast<double>(power_mw) / 1000.0;
           g_power_file << ts << ",GPU," << i << "," << watts << ",\n";
         }
@@ -276,6 +312,12 @@ void write_metadata() {
          << "  \"hostname\": \"" << get_current_hostname() << "\",\n"
          << "  \"kokkos_backend\": \"" << detect_backend() << "\",\n"
          << "  \"device_count\": " << g_nvml_devices.size() << ",\n"
+         << "  \"power_sources\": [";
+    for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
+      meta << (i ? ", " : "")
+           << (g_nvml_devices[i].instant ? "\"nvml_power_instant\"" : "\"nvml_power_usage\"");
+    }
+    meta << "],\n"
          << "  \"start_epoch_ns\": " << now_ns();
     if (g_mpi_rank >= 0) {
       meta << ",\n  \"mpi_rank\": " << g_mpi_rank;
@@ -401,7 +443,8 @@ void init() {
       for (unsigned int i = 0; i < dev_count; ++i) {
         nvmlDevice_t dev;
         if (nvmlDeviceGetHandleByIndex(i, &dev) == NVML_SUCCESS) {
-          g_nvml_devices.push_back(dev);
+          unsigned int power_mw = 0;
+          g_nvml_devices.push_back({dev, read_instant_power(dev, &power_mw)});
         }
       }
       if (!g_nvml_devices.empty()) {

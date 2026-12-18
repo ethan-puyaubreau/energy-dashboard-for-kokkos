@@ -53,7 +53,7 @@ Defines the continuous physical telemetry collected by the asynchronous sampling
 | `timestamp_ns` | `uint64` | Measurement timestamp in nanoseconds since UNIX epoch |
 | `domain` | `string` | Subsystem domain: `GPU`, `CPU_PKG`, `CPU_DRAM`, `NODE` |
 | `device_id` | `uint32` | Device index (GPU id or CPU socket id) |
-| `power_watts` | `float64` | Instantaneous power in Watts |
+| `power_watts` | `float64` | Power in Watts, as the sensor reports it (see `power_sources` in 2.3 for the GPU readings) |
 | `energy_joules`| `float64` | (Optional) Hardware cumulative energy counter in Joules. Accepted but ignored by the analysis, the reference connector leaves it empty |
 
 Example:
@@ -81,6 +81,7 @@ Constraints:
 | `hostname` | `string` | (Optional) Host the application ran on |
 | `kokkos_backend` | `string` | (Optional) Kokkos execution backend, for instance `CUDA` |
 | `device_count` | `uint32` | (Optional) Number of GPUs the connector sampled |
+| `power_sources` | `string[]` | (Optional) NVML reading used for each GPU, in `device_id` order: `nvml_power_instant` or `nvml_power_usage` |
 | `start_epoch_ns` | `uint64` | (Optional) Connector start timestamp in nanoseconds since UNIX epoch |
 | `mpi_rank` | `uint32` | (Optional) MPI rank of the process, present only when the connector detects one |
 
@@ -94,13 +95,25 @@ Example:
   "hostname": "compute-node-42",
   "kokkos_backend": "CUDA",
   "device_count": 1,
+  "power_sources": ["nvml_power_instant"],
   "start_epoch_ns": 1723500000000000000,
   "mpi_rank": 0
 }
 ```
 
-`device_count` (number of GPUs sampled) and `mpi_rank` (present only under MPI or Slurm)
-are written by the reference connector. The analysis tool accepts them and does not use
-them. `kokkos_backend` is taken from the `KOKKOS_BACKEND` environment variable when set;
-otherwise the connector reports `CUDA` if NVML sees a GPU, whatever backend the
-application actually uses.
+`device_count` (number of GPUs sampled), `power_sources` and `mpi_rank` (present only under
+MPI or Slurm) are written by the reference connector. The analysis tool accepts them and
+does not use them. `kokkos_backend` is taken from the `KOKKOS_BACKEND` environment
+variable when set; otherwise the connector reports `CUDA` if NVML sees a GPU, whatever
+backend the application actually uses.
+
+The connector picks the reading of each GPU once, at startup:
+
+- `nvml_power_instant`: the NVML field `NVML_FI_DEV_POWER_INSTANT` (186), the current power
+  of the GPU alone. On a Grace Hopper module, the CPU is not included. The connector uses
+  it when the driver provides it. The field is in the NVML header from CUDA 12.2 on.
+- `nvml_power_usage`: `nvmlDeviceGetPowerUsage`, the fallback. NVIDIA documents it as a 1 s
+  average on Ampere and newer GPUs, and as instant power on older GPUs and on GA100 (A100).
+
+Versions 0.3.0 and 0.4.0 of the connector do not write `power_sources`. They always use
+`nvmlDeviceGetPowerUsage`.
