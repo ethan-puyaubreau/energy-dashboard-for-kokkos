@@ -13,9 +13,9 @@ energy of each one.
 
 Its limits:
 
-- It reads NVIDIA and AMD GPUs only.
-- It computes energy from power samples. On AMD GPUs the connector derives these samples from
-  the energy counter. On NVIDIA GPUs it does not read the counter.
+- It reads NVIDIA, AMD and Intel GPUs only. Intel support is experimental.
+- It computes energy from power samples. On AMD and Intel GPUs the connector derives these
+  samples from the energy counter. On NVIDIA GPUs it does not read the counter.
 - NVML refreshes its power reading about every 100 ms on A100 and H100 GPUs, so the energy of
   a shorter kernel is interpolated. See [Limits](../README.md#limits).
 - No full validation of its results is published yet. The power reading arrives about 100 ms
@@ -30,7 +30,7 @@ part of your program.
 
 | Tool | GPU vendors (power or energy) | Kokkos names | Energy per region | Output |
 | :--- | :--- | :--- | :--- | :--- |
-| This tool | NVIDIA, AMD | Regions and kernels | Yes, from power samples, or the energy counter on AMD | Table, HTML report, Perfetto trace |
+| This tool | NVIDIA, AMD, Intel | Regions and kernels | Yes, from power samples, or the energy counter on AMD and Intel | Table, HTML report, Perfetto trace |
 | [PAPI with its Kokkos connector](#papi) | NVIDIA, AMD | Regions and kernels | Yes, from the energy counter | JSON |
 | [Variorum connector in Kokkos Tools](#variorum-and-its-kokkos-connector) | Those Variorum supports | Kernels | Yes, from two power readings | Text file |
 | [Score-P](#score-p) | NVIDIA, AMD, through plugins | Regions and kernels | With extra steps | Profile, OTF2 trace |
@@ -73,8 +73,8 @@ This project made another choice for two reasons:
   reads power when Caliper takes a snapshot. It then stores the mean of the last two readings,
   in whole Watts, and no energy. This tool needs every power sample taken during the run,
   with its time, and computes the energy afterwards. The service would have to be rewritten.
-- **Installation.** The connector here is a few C++ files that depend only on NVML or amd-smi, and the
-  analysis is one binary. You do not have to build Caliper and Variorum.
+- **Installation.** The connector here is a few C++ files that depend only on NVML,
+  amd-smi or Level Zero, and the analysis is one binary. You do not have to build Caliper and Variorum.
 
 The cost is a separate tool to maintain, with fewer features around it. If you already use
 Caliper, a Caliper service would suit you better, but this project does not provide one.
