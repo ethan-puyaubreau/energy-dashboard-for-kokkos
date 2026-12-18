@@ -203,8 +203,9 @@ Under MPI or Slurm the connector writes one `rank_<N>` subdirectory per rank.
 Exports are written once per rank with the rank appended to the file name, for
 instance `--report report.html` produces `report_rank_0.html`, `report_rank_1.html`.
 
-Each rank samples every GPU visible on its node. Ranks sharing a node therefore
-report the same device energy: do not sum device or total energies across ranks.
+Each rank samples only the GPU it uses. When every rank has its own GPU, you can add up the
+energies of the ranks. When two ranks share a GPU, both report the energy of the whole GPU:
+do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
 
 ### Limits
 
@@ -214,6 +215,9 @@ report the same device energy: do not sum device or total energies across ranks.
   and 0.4.0 of the connector always use that call, and the RTX 3080 Ti trace in
   [`examples/`](examples) was recorded that way. `power_sources` in `metadata.json` names
   the reading used.
+- The connector samples one GPU per process: the one Kokkos uses. Another program running on
+  the same GPU is counted too. Versions 0.3.0 and 0.4.0 sample every GPU of the node, and the
+  report adds them all.
 - The connector samples power every 20 ms, but NVML itself refreshes the power
   reading only about every 100 ms, from the last 25 ms of each interval. Those figures
   were measured on A100 and H100 GPUs (Yang, Adamek and Armour, SC24). Other GPUs refresh
