@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Energy Incl` and `Duration` no longer count a block twice when it is nested in a block
   with the same name and category, as in a recursive function. `Calls` still counts every
   call.
+- An event with `id` 0 is no longer taken as the parent of every root event.
 
 ## [0.4.0] - 2026-12-16
 

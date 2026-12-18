@@ -82,7 +82,11 @@ impl Trace {
         self.events
             .iter()
             .enumerate()
-            .map(|(i, e)| index.get(&e.parent_id).copied().filter(|&p| p != i))
+            .map(|(i, e)| {
+                // 0 marks a root event, even when an event has 0 as its own identifier
+                let parent = index.get(&e.parent_id).copied();
+                parent.filter(|&p| e.parent_id != 0 && p != i)
+            })
             .collect()
     }
 
