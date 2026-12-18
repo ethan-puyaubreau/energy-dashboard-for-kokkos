@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A comparison page, `docs/comparison.md`, that says what other GPU power and energy tools do
   and when one of them is the better choice.
 - `gpu_uuids` in `metadata.json` gives the UUID of the GPU sampled.
+- A benchmark, `benchmark/duration_sweep.cpp`, that alternates a hot and a cold block of the
+  same length, from 1 ms to 10 s. `benchmark/sweep_report.py` compares each block with the
+  same workload running alone.
 
 ### Changed
 
