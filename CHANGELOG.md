@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the same name and category, as in a recursive function. `Calls` still counts every
   call.
 - An event with `id` 0 is no longer taken as the parent of every root event.
+- Blocks with equal energy no longer change order from one analysis to the next.
 
 ## [0.4.0] - 2026-12-16
 
