@@ -26,6 +26,11 @@ fn write_trace(files: &str) -> Vec<String> {
 
 /// Run `app` with the given options. Temporary traces go to a directory inside `out`.
 fn run(out: &Path, options: &[&str], app: &[String]) -> Output {
+    run_rank(None, out, options, app)
+}
+
+/// Same as [`run`], started by Slurm as the given rank.
+fn run_rank(rank: Option<&str>, out: &Path, options: &[&str], app: &[String]) -> Output {
     let tmp = out.join("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_energy-dashboard-for-kokkos"));
@@ -36,6 +41,9 @@ fn run(out: &Path, options: &[&str], app: &[String]) -> Output {
         "SLURM_PROCID",
     ] {
         cmd.env_remove(var);
+    }
+    if let Some(rank) = rank {
+        cmd.env("SLURM_PROCID", rank);
     }
     cmd.envs(["TMPDIR", "TMP", "TEMP"].map(|var| (var, &tmp)))
         .args(["run", "--lib", "unused.so"])
@@ -112,4 +120,49 @@ fn temporary_trace_is_removed_after_the_report() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("MainLoop"));
     let left = std::fs::read_dir(out.path().join("tmp")).unwrap().count();
     assert_eq!(left, 0);
+}
+
+#[test]
+fn directory_with_an_older_trace_is_refused() {
+    for old in ["", "rank_3"] {
+        let out = tempfile::tempdir().unwrap();
+        let trace = out.path().join("trace");
+        std::fs::create_dir_all(trace.join(old)).unwrap();
+        std::fs::write(trace.join(old).join("events.csv"), "old").unwrap();
+
+        let options = ["--keep-trace", trace.to_str().unwrap()];
+        let output = run(out.path(), &options, &write_trace("*.csv"));
+
+        assert!(!output.status.success());
+        assert!(stderr(&output).contains("already holds a trace"));
+        let events = std::fs::read_to_string(trace.join(old).join("events.csv")).unwrap();
+        assert_eq!(events, "old", "the old trace was changed");
+        assert!(!trace.join("power_samples.csv").exists());
+    }
+}
+
+#[test]
+fn ranks_started_one_by_one_can_share_a_directory() {
+    // As with `srun energy-dashboard-for-kokkos run`: rank 0 has already written its trace.
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/multi_rank_run/rank_2"
+    );
+    let out = tempfile::tempdir().unwrap();
+    let trace = out.path().join("trace");
+    std::fs::create_dir_all(trace.join("rank_0")).unwrap();
+    for file in ["events.csv", "power_samples.csv"] {
+        std::fs::copy(
+            Path::new(fixture).join(file),
+            trace.join("rank_0").join(file),
+        )
+        .unwrap();
+    }
+
+    let options = ["--keep-trace", trace.to_str().unwrap()];
+    for (rank, accepted) in [("1", true), ("0", false)] {
+        let output = run_rank(Some(rank), out.path(), &options, &write_trace("*.csv"));
+        assert_eq!(output.status.success(), accepted, "rank {rank}");
+        std::fs::remove_file(trace.join("events.csv")).ok();
+    }
 }

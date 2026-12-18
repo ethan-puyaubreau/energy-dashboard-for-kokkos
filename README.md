@@ -115,8 +115,9 @@ energy-dashboard-for-kokkos run --lib /path/to/libenergy_dashboard_connector.so 
 ```
 
 The raw trace is written to a temporary directory and removed on exit. Pass
-`--keep-trace <DIR>` to keep the CSV files for a later `analyze`. The exit code
-of the application is forwarded, so batch jobs still see its failures.
+`--keep-trace <DIR>` to keep the CSV files for a later `analyze`. `run` refuses a
+directory that already holds a trace, so that old files do not mix with new ones. The
+exit code of the application is forwarded, so batch jobs still see its failures.
 
 `run` checks that it can write the `--report` and `--perfetto` files before it starts the
 application. If the analysis fails after the run, `run` prints the error, keeps the trace,

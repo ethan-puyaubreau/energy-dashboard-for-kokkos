@@ -6,7 +6,40 @@ use std::path::Path;
 use std::process::Command;
 use tempfile::tempdir;
 
+use crate::parser::trace_dirs;
 use crate::{analyze_and_report, print_stdout};
+
+/// MPI rank of this process, from the variables the connector reads, in the same order.
+fn own_rank() -> Option<u32> {
+    [
+        "OMPI_COMM_WORLD_RANK",
+        "PMI_RANK",
+        "MV2_COMM_WORLD_RANK",
+        "SLURM_PROCID",
+    ]
+    .iter()
+    .find_map(|var| std::env::var(var).ok().filter(|value| !value.is_empty()))
+    .and_then(|value| value.parse().ok())
+}
+
+/// Refuse a directory that already holds a trace, its files would mix with the new ones.
+///
+/// When `run` is itself started once per rank, the other ranks may already be writing to
+/// their own subdirectory, so only the one of this rank is checked.
+fn check_no_older_trace(dir: &Path) -> Result<()> {
+    let own_dir = own_rank().map(|rank| dir.join(format!("rank_{rank}")));
+    let older = trace_dirs(dir)
+        .into_iter()
+        .filter(|d| d.join("events.csv").exists())
+        .find(|d| d == dir || own_dir.as_ref().is_none_or(|own| d == own));
+    if let Some(older) = older {
+        anyhow::bail!(
+            "{} already holds a trace. Delete it or choose another directory.",
+            older.display()
+        );
+    }
+    Ok(())
+}
 
 /// Check that an export can be written to `path`, so that a typo is found before a long run.
 fn check_export_path(path: &Path) -> Result<()> {
@@ -30,6 +63,7 @@ fn check_export_path(path: &Path) -> Result<()> {
 /// analyzed when it can be loaded.
 /// Raw trace files are kept in `keep_trace` when given, otherwise they are
 /// written to a temporary directory, removed on exit unless the analysis fails.
+/// `keep_trace` must not hold an older trace.
 ///
 /// An error is returned only when the application was not launched.
 pub fn run_instrumented_command(
@@ -52,6 +86,7 @@ pub fn run_instrumented_command(
     let mut tmp_dir = None;
     let trace_path = match keep_trace {
         Some(dir) => {
+            check_no_older_trace(dir)?;
             fs::create_dir_all(dir)
                 .with_context(|| format!("Failed to create trace directory: {}", dir.display()))?;
             dir
