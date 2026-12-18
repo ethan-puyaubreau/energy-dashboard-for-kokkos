@@ -20,6 +20,8 @@ pub struct Metadata {
     pub kokkos_backend: Option<String>,
     /// Number of GPUs the connector sampled.
     pub device_count: Option<u32>,
+    /// Where the connector waits for the GPU: `kernels` or `regions`.
+    pub fences: Option<String>,
     /// Connector start timestamp in nanoseconds since UNIX epoch.
     pub start_epoch_ns: Option<u64>,
     /// MPI rank of the process, absent outside MPI.

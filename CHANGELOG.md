@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A comparison page, `docs/comparison.md`, that says what other GPU power and energy tools do
   and when one of them is the better choice.
 - `gpu_uuids` in `metadata.json` gives the UUID of the GPU sampled.
+- `KOKKOS_TOOLS_GLOBALFENCES=0` makes the connector wait for the GPU at region boundaries
+  only, instead of around every kernel. On an A100, 240,000 kernels of 19 us then take as
+  long as without the connector, against 61% longer by default. The rows of single kernels
+  are not valid in this mode: `fences` in `metadata.json` records it, and the reports print
+  a note. The default does not change.
 
 ### Changed
 

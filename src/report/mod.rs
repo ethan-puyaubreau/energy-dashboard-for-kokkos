@@ -6,4 +6,6 @@ pub mod terminal;
 
 pub use html::export_html_report;
 pub use perfetto::export_perfetto_trace;
-pub use terminal::{gap_note, print_terminal_report, render_terminal_report, sampling_note};
+pub use terminal::{
+    fence_note, gap_note, print_terminal_report, render_terminal_report, sampling_note,
+};

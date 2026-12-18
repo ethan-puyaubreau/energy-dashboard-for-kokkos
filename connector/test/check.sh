@@ -4,7 +4,7 @@
 smoke=$1 lib=$2
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-unset CUDA_VISIBLE_DEVICES
+unset CUDA_VISIBLE_DEVICES KOKKOS_TOOLS_GLOBALFENCES
 failed=0
 
 # trace NAME [VAR=VALUE...]: one run, its files in $dir/NAME
@@ -25,6 +25,13 @@ readings() {
 trace default
 readings default 0,100
 expect '"power_sources": ["nvml_power_instant"]' default/metadata.json
+expect '"fences": "kernels"' default/metadata.json
+expect 'Kokkos fences: on, connector fences: 0' default.log
+
+# One region: the connector fences when it opens and when it closes.
+trace regions KOKKOS_TOOLS_GLOBALFENCES=0
+expect '"fences": "regions"' regions/metadata.json
+expect 'Kokkos fences: off, connector fences: 2' regions.log
 
 trace gpu2 CUDA_VISIBLE_DEVICES=2
 readings gpu2 2,300

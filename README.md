@@ -207,6 +207,31 @@ Each rank samples only the GPU it uses. When every rank has its own GPU, you can
 energies of the ranks. When two ranks share a GPU, both report the energy of the whole GPU:
 do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
 
+### Fences: kernels or regions
+
+A GPU runs kernels in the background. To time one kernel, Kokkos has to wait for the GPU
+before and after it: this wait is a fence. By default, Kokkos fences around every kernel
+when the connector is loaded. This slows down programs that launch many short kernels.
+
+Set `KOKKOS_TOOLS_GLOBALFENCES=0` to fence only where a region opens or closes:
+
+```bash
+KOKKOS_TOOLS_GLOBALFENCES=0 energy-dashboard-for-kokkos run --lib /path/to/libenergy_dashboard_connector.so -- ./my_app
+```
+
+Region totals stay valid. The rows of single kernels and deep copies do not: they show when
+the program launched the work, and the report prints a note. Use this mode when your program
+has regions and you do not need the split between kernels. It needs Kokkos 3.4 or newer.
+
+Time and energy added by the connector to a fixed number of kernels, on an A100 SXM4 with
+Kokkos 5.2.2 (medians of 4 runs, energy from the NVML counter):
+
+| Kernels | Time per kernel without the connector | Fences around kernels | Fences at regions |
+| :--- | :--- | :--- | :--- |
+| 1,200,000 | 4.2 us | +268% time, +166% energy | +4% time, +3% energy |
+| 240,000 | 19 us | +61% time, +30% energy | 0% time, 0% energy |
+| 5,000 | 0.9 ms | +1.5% time, +2% energy | 0% time, 0% energy |
+
 ### Limits
 
 - The connector reads instant power when the driver provides it. Otherwise it reads
@@ -234,7 +259,7 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
 - On an RTX 3080 Ti (driver 610.88), reading instant power every 20 ms makes the NVML
   energy counter lose energy. Do not read that counter with another tool during a run.
 - Overlapping blocks share energy equally because a device reports a single power
-  value. With the default Kokkos global fencing, kernels do not overlap and this
+  value. With fences around kernels, the default, kernels do not overlap and this
   rule never applies.
 
 Other tools read GPU power or energy, and some fit your case better (AMD or Intel GPUs, large

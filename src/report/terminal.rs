@@ -48,6 +48,17 @@ pub fn gap_note(analysis: &TraceAnalysis) -> Option<String> {
     ))
 }
 
+/// Warn that kernel rows have no meaning when only regions wait for the GPU.
+///
+/// Returns `None` for a trace with fences around every kernel, or one that does not say.
+pub fn fence_note(trace: &Trace) -> Option<&'static str> {
+    let fences = trace.metadata.as_ref()?.fences.as_deref()?;
+    (fences == "regions").then_some(
+        "this run waited for the GPU at region boundaries only. The time, energy and power of \
+         single kernels and deep copies are not valid, read the USER_REGION rows.",
+    )
+}
+
 /// Print summary table and metadata to standard output.
 pub fn print_terminal_report(trace: &Trace, analysis: &TraceAnalysis) -> std::io::Result<()> {
     crate::print_stdout(&render_terminal_report(trace, analysis))
@@ -140,9 +151,13 @@ pub fn render_terminal_report(trace: &Trace, analysis: &TraceAnalysis) -> String
         );
     }
 
-    for note in [sampling_note(analysis), gap_note(analysis)]
-        .into_iter()
-        .flatten()
+    for note in [
+        sampling_note(analysis),
+        gap_note(analysis),
+        fence_note(trace).map(String::from),
+    ]
+    .into_iter()
+    .flatten()
     {
         let _ = writeln!(out, "\n  Note: {note}");
     }
@@ -171,5 +186,18 @@ mod tests {
         let cpu = sampling_note(&analysis(0.02, 0.02)).unwrap();
         assert!(cpu.contains("shorter than the 20.0 ms sampling period"));
         assert!(!cpu.contains("NVML"));
+    }
+
+    #[test]
+    fn kernel_rows_are_flagged_only_with_region_fences() {
+        let report = |metadata: &str| {
+            let metadata = serde_json::from_str(metadata).unwrap();
+            let trace = Trace::new(Some(metadata), Vec::new(), Vec::new());
+            render_terminal_report(&trace, &TraceAnalysis::default())
+        };
+        let regions = report(r#"{"spec_version": "1.0", "fences": "regions"}"#);
+        assert!(regions.contains("Note: this run waited for the GPU at region boundaries only"));
+        assert!(!report(r#"{"spec_version": "1.0", "fences": "kernels"}"#).contains("Note:"));
+        assert!(!report(r#"{"spec_version": "1.0"}"#).contains("Note:"));
     }
 }

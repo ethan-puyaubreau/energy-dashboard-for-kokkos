@@ -19,6 +19,18 @@ F symbol(void *lib, const char *name) {
   return reinterpret_cast<F>(s);
 }
 
+// Same layout as in Kokkos_Profiling_C_Interface.h.
+struct ToolSettings {
+  bool requires_global_fencing;
+  bool padding[255];
+};
+struct ToolProgrammingInterface {
+  void (*fence)(uint32_t);
+  void (*padding[31])();
+};
+int g_fences = 0;
+void count_fence(uint32_t) { ++g_fences; }
+
 int main(int argc, char **argv) {
   if (argc != 2) {
     std::fprintf(stderr, "usage: %s <libenergy_dashboard_connector.so>\n", argv[0]);
@@ -31,6 +43,10 @@ int main(int argc, char **argv) {
   }
   auto init = symbol<void (*)(int, uint64_t, uint32_t, void *)>(lib, "kokkosp_init_library");
   auto finalize = symbol<void (*)()>(lib, "kokkosp_finalize_library");
+  auto request_settings =
+      symbol<void (*)(uint32_t, ToolSettings *)>(lib, "kokkosp_request_tool_settings");
+  auto provide_interface = symbol<void (*)(uint32_t, ToolProgrammingInterface)>(
+      lib, "kokkosp_provide_tool_programming_interface");
   auto push = symbol<void (*)(const char *)>(lib, "kokkosp_push_profile_region");
   auto pop = symbol<void (*)()>(lib, "kokkosp_pop_profile_region");
   auto begin_for = symbol<void (*)(const char *, uint32_t, uint64_t *)>(lib, "kokkosp_begin_parallel_for");
@@ -38,6 +54,9 @@ int main(int argc, char **argv) {
 
   using namespace std::chrono_literals;
   init(0, 0, 0, nullptr);
+  ToolSettings settings{true, {}};
+  request_settings(1, &settings);
+  provide_interface(1, {count_fence, {}});
   push("Solve");
   uint64_t kernel = 0;
   begin_for("Kernel", 0, &kernel);
@@ -45,6 +64,8 @@ int main(int argc, char **argv) {
   end_for(kernel);
   std::this_thread::sleep_for(100ms);
   pop();
+  std::printf("Kokkos fences: %s, connector fences: %d\n",
+              settings.requires_global_fencing ? "on" : "off", g_fences);
   if (std::getenv("SMOKE_SIGTERM")) {
     push("Unfinished");
     std::this_thread::sleep_for(1500ms);

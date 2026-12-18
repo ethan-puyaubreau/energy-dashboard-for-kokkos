@@ -386,9 +386,34 @@ std::string escape_json(const std::string &text) {
 }
 
 /**
+ * @brief Kokkos fence, set only when the connector itself fences at region boundaries.
+ *
+ * While it is null, Kokkos fences around every kernel and every region.
+ */
+void (*g_region_fence)(uint32_t) = nullptr;
+
+/**
+ * @brief True when the user asks for fences at region boundaries only.
+ *
+ * KOKKOS_TOOLS_GLOBALFENCES=0 has the same meaning in the other Kokkos Tools.
+ */
+bool region_fences_requested() {
+  const char *value = std::getenv("KOKKOS_TOOLS_GLOBALFENCES");
+  return value && std::strcmp(value, "0") == 0;
+}
+
+/**
+ * @brief Waits for the GPU at a region boundary, unless Kokkos has already done it.
+ */
+void fence_region() {
+  if (g_region_fence) g_region_fence(0);
+}
+
+/**
  * @brief Writes session metadata JSON according to V1 specification.
  */
 void write_metadata() {
+  static const uint64_t start_ns = now_ns();
   std::ofstream meta(g_out_dir + "/metadata.json");
   if (meta.is_open()) {
     meta << "{\n"
@@ -407,7 +432,8 @@ void write_metadata() {
       meta << (i ? ", " : "") << '"' << g_nvml_devices[i].uuid << '"';
     }
     meta << "],\n"
-         << "  \"start_epoch_ns\": " << now_ns();
+         << "  \"fences\": \"" << (g_region_fence ? "regions" : "kernels") << "\",\n"
+         << "  \"start_epoch_ns\": " << start_ns;
     if (g_mpi_rank >= 0) {
       meta << ",\n  \"mpi_rank\": " << g_mpi_rank;
     }
@@ -678,6 +704,7 @@ void kokkosp_finalize_library() {
  * @param name Region name label.
  */
 void kokkosp_push_profile_region(const char *name) {
+  KokkosTools::EnergyProfiler::fence_region();
   KokkosTools::EnergyProfiler::push_event(name, "USER_REGION", nullptr);
 }
 
@@ -685,6 +712,7 @@ void kokkosp_push_profile_region(const char *name) {
  * @brief KokkosP pop user region callback.
  */
 void kokkosp_pop_profile_region() {
+  KokkosTools::EnergyProfiler::fence_region();
   KokkosTools::EnergyProfiler::pop_event(0);
 }
 
@@ -748,6 +776,36 @@ void kokkosp_end_parallel_scan(uint64_t kID) {
 struct Kokkos_Profiling_SpaceHandle {
   char name[64];
 };
+
+struct Kokkos_Tools_ToolSettings {
+  bool requires_global_fencing;
+  bool padding[255];
+};
+
+struct Kokkos_Tools_ToolProgrammingInterface {
+  void (*fence)(uint32_t);
+  void (*padding[31])();
+};
+
+/**
+ * @brief KokkosP callback that asks whether Kokkos must fence around every kernel.
+ *
+ * Kokkos 3.4 and newer call it after kokkosp_init_library.
+ */
+void kokkosp_request_tool_settings(const uint32_t, struct Kokkos_Tools_ToolSettings *settings) {
+  settings->requires_global_fencing = !KokkosTools::EnergyProfiler::region_fences_requested();
+}
+
+/**
+ * @brief KokkosP callback that gives the tool a fence function, called after the settings.
+ */
+void kokkosp_provide_tool_programming_interface(
+    const uint32_t, struct Kokkos_Tools_ToolProgrammingInterface actions) {
+  if (KokkosTools::EnergyProfiler::region_fences_requested()) {
+    KokkosTools::EnergyProfiler::g_region_fence = actions.fence;
+    KokkosTools::EnergyProfiler::write_metadata();
+  }
+}
 
 /**
  * @brief KokkosP begin deep copy callback for data transfers.
