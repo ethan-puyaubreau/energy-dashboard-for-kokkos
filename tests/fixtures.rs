@@ -168,3 +168,36 @@ fn exports_are_written_when_stdout_is_closed() {
     assert!(perfetto.exists(), "Perfetto trace not written");
     assert!(report.exists(), "HTML report not written");
 }
+
+#[test]
+fn multi_rank_directory_gets_one_report_and_export_per_rank() {
+    let out = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_energy-dashboard-for-kokkos"))
+        .arg("analyze")
+        .arg(format!(
+            "{}/tests/fixtures/multi_rank_run",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .arg("--perfetto")
+        .arg(out.path().join("trace.json"))
+        .arg("--report")
+        .arg(out.path().join("report.html"))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    // Rank order is numeric: 2 comes before 10.
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (rank_2, rank_10) = stdout.split_once("===== rank_10 =====").unwrap();
+    assert!(rank_2.contains("===== rank_2 ====="));
+
+    // Step runs for 2 s of a 4 s trace, at 100 W on rank 2 and 300 W on rank 10
+    for (report, step, total) in [(rank_2, "200.00", "400.00"), (rank_10, "600.00", "1200.00")] {
+        assert!(report_row(report, "Step").contains(step));
+        assert!(report_row(report, "Total Trace").contains(total));
+    }
+    for name in ["rank_2", "rank_10"] {
+        assert!(out.path().join(format!("trace_{name}.json")).exists());
+        assert!(out.path().join(format!("report_{name}.html")).exists());
+    }
+}

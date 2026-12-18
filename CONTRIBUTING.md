@@ -61,7 +61,7 @@ cargo run -- analyze examples/rtx3080ti_energy_bench --report report.html
 | `src/lib.rs` | Analysis and export pipeline shared by both commands |
 | `connector/` | KokkosP connector (C++, NVML), with an NVML stub and a smoke test for CI |
 | `benchmark/` | Kokkos application used to produce real traces |
-| `tests/` | Integration tests on the fixtures in `tests/fixtures` |
+| `tests/` | Integration tests on the fixtures in `tests/fixtures`, and engine tests with values computed by hand |
 | `examples/` | Traces recorded on real GPUs, used by the tutorial and the regression tests |
 
 ## Conventions
