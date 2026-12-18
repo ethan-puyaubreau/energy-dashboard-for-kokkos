@@ -118,6 +118,10 @@ The raw trace is written to a temporary directory and removed on exit. Pass
 `--keep-trace <DIR>` to keep the CSV files for a later `analyze`. The exit code
 of the application is forwarded, so batch jobs still see its failures.
 
+`run` checks that it can write the `--report` and `--perfetto` files before it starts the
+application. If the analysis fails after the run, `run` prints the error, keeps the trace,
+prints its path, and still returns the exit code of the application.
+
 #### Mode B: Post-Mortem Analysis
 
 If the application was run independently:
