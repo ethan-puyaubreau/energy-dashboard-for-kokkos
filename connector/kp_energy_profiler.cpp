@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <mutex>
 #include <nvml.h>
 #include <string>
@@ -55,6 +57,17 @@ void emergency_exit_handler() {
  * @brief Background thread for physical telemetry sampling.
  */
 std::thread g_sampler_thread;
+
+/**
+ * @brief Background thread for events.csv, apart so that a slow disk does not delay sampling.
+ */
+std::thread g_writer_thread;
+
+/**
+ * @brief Wakes the writer thread at the end of the run.
+ */
+std::mutex g_writer_mutex;
+std::condition_variable g_writer_wakeup;
 
 /**
  * @brief Root output directory for trace artifacts.
@@ -128,6 +141,7 @@ struct FinishedEvent {
  * @brief Per-thread event storage eliminating critical-path lock contention.
  */
 struct ThreadEventBuffer {
+  std::mutex finished_mutex;  // the writer thread takes finished_events once per second
   std::vector<ActiveEvent> active_stack;
   std::vector<FinishedEvent> finished_events;
 
@@ -429,6 +443,50 @@ std::string escape_csv_field(const std::string &field) {
   return escaped;
 }
 
+/**
+ * @brief Appends the finished events of all threads to events.csv and forgets them.
+ *
+ * A job stopped by a signal then loses about one second of events instead of all of them.
+ * Each batch goes out in one write, so that a kill does not leave half a line.
+ */
+void write_finished_events() {
+  std::vector<FinishedEvent> events;
+  {
+    std::lock_guard<std::mutex> registry_lock(g_registry_mutex);
+    for (ThreadEventBuffer *buf : g_thread_buffers) {
+      std::lock_guard<std::mutex> lock(buf->finished_mutex);
+      std::move(buf->finished_events.begin(), buf->finished_events.end(),
+                std::back_inserter(events));
+      buf->finished_events.clear();
+    }
+  }
+  if (events.empty() || !g_events_file.is_open()) return;
+
+  std::stable_sort(events.begin(), events.end(),
+                   [](const FinishedEvent &a, const FinishedEvent &b) {
+                     return a.start_ns < b.start_ns;
+                   });
+
+  std::string lines;
+  for (const FinishedEvent &ev : events) {
+    lines += std::to_string(ev.id) + "," + std::to_string(ev.parent_id) + "," +
+             escape_csv_field(ev.name) + "," + ev.category + "," +
+             std::to_string(ev.start_ns) + "," + std::to_string(ev.end_ns) + "\n";
+  }
+  g_events_file << lines;
+  g_events_file.flush();
+}
+
+/**
+ * @brief Writes the finished events once per second until the end of the run.
+ */
+void writer_loop() {
+  std::unique_lock<std::mutex> lock(g_writer_mutex);
+  while (!g_writer_wakeup.wait_for(lock, std::chrono::seconds(1), [] { return !g_running; })) {
+    write_finished_events();
+  }
+}
+
 } // namespace
 
 /**
@@ -465,6 +523,7 @@ void pop_event(uint64_t kID) {
   if (kID == 0 || buf.active_stack.back().id == kID) {
     ActiveEvent ev = std::move(buf.active_stack.back());
     buf.active_stack.pop_back();
+    std::lock_guard<std::mutex> lock(buf.finished_mutex);
     buf.finished_events.push_back({ev.id, ev.parent_id, std::move(ev.name), ev.category, ev.start_ns, t1});
     return;
   }
@@ -474,6 +533,7 @@ void pop_event(uint64_t kID) {
       ActiveEvent ev = std::move(*it);
       auto forward_it = it.base() - 1;
       buf.active_stack.erase(forward_it);
+      std::lock_guard<std::mutex> lock(buf.finished_mutex);
       buf.finished_events.push_back({ev.id, ev.parent_id, std::move(ev.name), ev.category, ev.start_ns, t1});
       break;
     }
@@ -505,7 +565,7 @@ void init() {
   g_power_file.open(g_out_dir + "/power_samples.csv");
 
   if (g_events_file.is_open()) {
-    g_events_file << "id,parent_id,name,category,start_ns,end_ns\n";
+    g_events_file << "id,parent_id,name,category,start_ns,end_ns\n" << std::flush;
   }
   if (g_power_file.is_open()) {
     g_power_file << "timestamp_ns,domain,device_id,power_watts,energy_joules\n";
@@ -539,6 +599,7 @@ void init() {
 
   g_running = true;
   g_sampler_thread = std::thread(sampler_loop);
+  g_writer_thread = std::thread(writer_loop);
 }
 
 /**
@@ -550,60 +611,40 @@ void finalize() {
     return;
   }
 
-  g_running = false;
+  {
+    std::lock_guard<std::mutex> lock(g_writer_mutex);
+    g_running = false;
+  }
+  g_writer_wakeup.notify_one();
   if (g_sampler_thread.joinable()) {
     g_sampler_thread.join();
+  }
+  if (g_writer_thread.joinable()) {
+    g_writer_thread.join();
   }
 
   if (g_nvml_ok) {
     nvmlShutdown();
   }
 
-  // Flush all buffered thread events to events.csv
-  if (g_events_file.is_open()) {
+  // Close the events still open, then write everything left in the buffers
+  {
     std::lock_guard<std::mutex> lock(g_registry_mutex);
     uint64_t t_now = now_ns();
-
-    // Close any unclosed active events in each buffer
-    size_t total_events = 0;
     for (ThreadEventBuffer *buf : g_thread_buffers) {
-      if (!buf) continue;
       while (!buf->active_stack.empty()) {
         ActiveEvent &ev = buf->active_stack.back();
         buf->finished_events.push_back({ev.id, ev.parent_id, std::move(ev.name), ev.category, ev.start_ns, t_now});
         buf->active_stack.pop_back();
       }
-      total_events += buf->finished_events.size();
     }
-
-    // Collect and sort all events chronologically across threads
-    std::vector<const FinishedEvent*> all_events;
-    all_events.reserve(total_events);
-    for (ThreadEventBuffer *buf : g_thread_buffers) {
-      if (!buf) continue;
-      for (const auto &ev : buf->finished_events) {
-        all_events.push_back(&ev);
-      }
-    }
-
-    std::stable_sort(all_events.begin(), all_events.end(),
-                     [](const FinishedEvent *a, const FinishedEvent *b) {
-                       return a->start_ns < b->start_ns;
-                     });
-
-    for (const FinishedEvent *ev : all_events) {
-      g_events_file << ev->id << "," << ev->parent_id << ","
-                    << escape_csv_field(ev->name) << ","
-                    << ev->category << "," << ev->start_ns << ","
-                    << ev->end_ns << "\n";
-    }
-
-    for (ThreadEventBuffer *buf : g_thread_buffers) {
-      delete buf;
-    }
-    g_thread_buffers.clear();
-    g_events_file.close();
   }
+  write_finished_events();
+  for (ThreadEventBuffer *buf : g_thread_buffers) {
+    delete buf;
+  }
+  g_thread_buffers.clear();
+  g_events_file.close();
 
   if (g_power_file.is_open()) {
     g_power_file.flush();

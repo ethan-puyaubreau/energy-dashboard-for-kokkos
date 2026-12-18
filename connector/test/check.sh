@@ -46,5 +46,10 @@ smoke=$dir/a\"b\\c trace names 'KOKKOS_BACKEND=x"y'
 expect '"app_name": "a\"b\\c"' names/metadata.json
 expect '"kokkos_backend": "x\"y"' names/metadata.json
 
+# A job stopped by a signal keeps the events that ended more than about 1 s before.
+trace killed SMOKE_SIGTERM=1
+expect 'Solve,USER_REGION' killed/events.csv
+expect 'Kernel,PARALLEL_FOR' killed/events.csv
+
 [ $failed = 0 ] && echo "all checks passed"
 exit $failed
