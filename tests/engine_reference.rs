@@ -273,3 +273,14 @@ fn event_with_id_zero_is_not_the_parent_of_root_events() {
     assert_energy(&analysis, "A", 100.0, 100.0);
     assert_energy(&analysis, "B", 200.0, 200.0);
 }
+#[test]
+fn blocks_with_equal_energy_keep_the_order_of_the_trace() {
+    let names = ["h", "c", "a", "g", "e", "b", "f", "d"];
+    let events = (0..8)
+        .map(|i| region(i + 1, 0, names[i as usize], i as f64, i as f64 + 1.0))
+        .collect();
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (8.0, 100.0)]));
+
+    let order: Vec<_> = analysis.regions.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(order, names);
+}

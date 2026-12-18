@@ -66,6 +66,8 @@ pub struct TraceAnalysis {
     /// The power of such events is interpolated between readings, not measured.
     pub short_event_fraction: f64,
     /// Per-region metrics sorted by inclusive energy, highest first.
+    ///
+    /// Regions with equal energy keep the order of the trace.
     pub regions: Vec<RegionMetrics>,
 }
 
@@ -265,6 +267,7 @@ pub fn analyze_trace(trace: &Trace) -> TraceAnalysis {
 
     // Aggregate by (name, category)
     struct Agg {
+        first: usize,
         count: usize,
         duration_sec: f64,
         inclusive_joules: f64,
@@ -277,6 +280,7 @@ pub fn analyze_trace(trace: &Trace) -> TraceAnalysis {
         let entry = map
             .entry((event.name.clone(), event.category))
             .or_insert(Agg {
+                first: i,
                 count: 0,
                 duration_sec: 0.0,
                 inclusive_joules: 0.0,
@@ -291,8 +295,12 @@ pub fn analyze_trace(trace: &Trace) -> TraceAnalysis {
         }
     }
 
+    // Trace order first, so that the stable sort below gives the same order on every run
+    let mut families: Vec<_> = map.into_iter().collect();
+    families.sort_unstable_by_key(|(_, agg)| agg.first);
+
     let mut regions = Vec::new();
-    for ((name, category), agg) in map {
+    for ((name, category), agg) in families {
         let avg_power = if agg.duration_sec > 0.0 {
             agg.inclusive_joules / agg.duration_sec
         } else {
