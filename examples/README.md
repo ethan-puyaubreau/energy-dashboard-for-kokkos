@@ -9,7 +9,7 @@ energy-dashboard-for-kokkos analyze examples/h100_arborx_fdbscan
 
 | Directory | GPU | Application | Events | Duration | What it shows |
 |-----------|-----|-------------|-------:|---------:|---------------|
-| [`h100_arborx_fdbscan`](h100_arborx_fdbscan) | H100 NVL | ArborX DBSCAN (fdbscan) | 29 | 10.2 s | A real application: one traversal kernel and the idle time each take almost half of the energy |
+| [`h100_arborx_fdbscan`](h100_arborx_fdbscan) | H100 PCIe | ArborX DBSCAN (fdbscan) | 29 | 10.2 s | A real application: one traversal kernel and the idle time each take almost half of the energy |
 | [`rtx3080ti_energy_bench`](rtx3080ti_energy_bench) | RTX 3080 Ti | `energy_bench` from [`benchmark/`](../benchmark) | 56,768 | 10.0 s | Thousands of kernels too short for the power readings, which the report flags |
 
 The [tutorial](../docs/tutorial.md) walks through the first one. The regression tests in
