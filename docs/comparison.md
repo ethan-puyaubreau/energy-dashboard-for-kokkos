@@ -7,7 +7,7 @@ page was run for the comparison.
 
 ## What this tool does today
 
-It loads a connector into a Kokkos application, reads the power of each GPU every 20 ms, and
+It loads a connector into a Kokkos application, reads the power of the GPU it uses every 20 ms, and
 records when each Kokkos region and kernel starts and ends. After the run, it works out the
 energy of each one.
 
@@ -17,10 +17,9 @@ Its limits:
 - It computes energy from power samples. It does not read the energy counter of the GPU.
 - NVML refreshes its power reading about every 100 ms on A100 and H100 GPUs, so the energy of
   a shorter kernel is interpolated. See [Limits](../README.md#limits).
-- No validation of its results is published yet. On an RTX 3080 Ti, the power reading takes
-  about 1.3 s to follow a change of load
-  ([issue #6](https://github.com/ethan-puyaubreau/energy-dashboard-for-kokkos/issues/6)), so
-  even regions longer than 100 ms can be wrong on that card.
+- No full validation of its results is published yet. The power reading arrives about 100 ms
+  late, so regions longer than 100 ms can be wrong too. On an A100, the power of a 300 ms
+  region reads 16% low. See [Limits](../README.md#limits).
 
 ## Summary
 
