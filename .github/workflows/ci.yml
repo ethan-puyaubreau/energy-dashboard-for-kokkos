@@ -88,6 +88,67 @@ jobs:
           grep -E 'Solve +┆ USER_REGION +┆ 1 .*┆ 100\.0 ' report.txt
           grep -E 'Kernel +┆ PARALLEL_FOR +┆ 1 .*┆ 100\.0 ' report.txt
 
+  sweep:
+    name: Duration sweep
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Kokkos Serial
+        run: |
+          git clone --depth 1 -b 5.2.2 https://github.com/kokkos/kokkos.git ../kokkos
+          cmake -S ../kokkos -B ../kokkos-build -DKokkos_ENABLE_SERIAL=ON \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/../kokkos-serial"
+          cmake --build ../kokkos-build -j"$(nproc)"
+          cmake --install ../kokkos-build
+
+      - name: Build the benchmark, and the connector against the stubs
+        run: |
+          Kokkos_ROOT="$PWD/../kokkos-serial" benchmark/build.sh
+          cmake -S connector -B build-connector -DENERGY_CONNECTOR_NVML_STUB=ON
+          cmake --build build-connector
+          cargo build --release
+
+      - name: Short sweep at a constant 100 W
+        run: |
+          # The connector samples the GPU of the CUDA driver, so a Serial program needs the stub.
+          LD_PRELOAD="$PWD/build-connector/libcuda.so.1" \
+          KOKKOS_TOOLS_LIBS="$PWD/build-connector/libenergy_dashboard_connector.so" \
+          KOKKOS_TOOLS_OUTPUT_PATH=sweep \
+            benchmark/build/duration_sweep --durations-ms 1,10,100 --phase-total-s 2 \
+            --min-cycles 1 --solo-s 1 --settle-s 0 --soak-s 0 --hot-size 100000
+          target/release/energy-dashboard-for-kokkos analyze sweep > sweep.txt
+          python3 benchmark/sweep_report.py sweep sweep.txt --gpu stub --run 1 --csv sweep.csv
+          # Every duration and workload is there, within 1% of the reference.
+          python3 - <<'EOF'
+          import csv
+          rows = list(csv.DictReader(open("sweep.csv")))
+          found = sorted((int(r["duration_ms"]), r["kernel"]) for r in rows)
+          assert found == [(d, k) for d in (1, 10, 100) for k in ("cold", "hot")], found
+          assert all(abs(float(r["error_percent"])) < 1 for r in rows), rows
+          assert all(abs(float(r["attributed_w"]) - 100) < 1 for r in rows), rows
+          EOF
+
+      - name: Synthetic trace at 200 W and 100 W
+        run: |
+          trace=benchmark/test/square_wave
+          target/release/energy-dashboard-for-kokkos analyze $trace > square.txt
+          python3 benchmark/sweep_report.py $trace square.txt --gpu synthetic --run 1 --csv square.csv
+          python3 - <<'EOF'
+          import csv
+          rows = list(csv.DictReader(open("square.csv")))
+          assert len(rows) == 4, rows
+          assert all(abs(float(r["separation"]) - 1) < 0.05 for r in rows), rows
+          # Swapped workloads keep a separation of 1, so check the power too.
+          for r in rows:
+              expected = {"hot": 200, "cold": 100}[r["kernel"]]
+              assert abs(float(r["attributed_w"]) / expected - 1) < 0.05, r
+          EOF
+
   tutorial:
     name: Tutorial
     runs-on: ubuntu-latest
