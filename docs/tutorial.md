@@ -96,8 +96,11 @@ it, which is why the rows add up to 100% together with the idle row.
 
 One kernel stands out. `HalfTraversal`, the neighbor search at the heart of DBSCAN, runs for
 2.290 s and spends 700.05 J, 46.7% of everything measured. Building the search tree
-(`tree_construction`) costs 42.81 J, sixteen times less. If this run had to spend less
-energy, the traversal is where to look.
+(`tree_construction`) costs far less: the tool prints 42.81 J. That figure is too low. The
+power reading arrives late, so the start of this short region (0.225 s) is counted at idle
+power. With the readings moved 50 to 125 ms earlier to make up for the delay, the region
+costs 54 to 71 J, about 10 to 13 times less than the traversal. If this run had to spend
+less energy, the traversal is where to look.
 
 ## 5. Compare power, not only energy
 
@@ -137,10 +140,16 @@ reads the GPU power every 20 ms, but NVML refreshes the value only about every 1
 power of a shorter event is interpolated between readings rather than measured.
 
 Here, the figures that matter are long: the traversal spans 2.290 s, about 23 NVML
-refreshes, and the regions are longer still. They are measured reliably. Treat the rows of
-the short kernels as estimates, such as `TreeConstruction::generate_hierarchy` (82 ms)
-and its 331.5 W. The
-[Limits](../README.md#limits) section of the README explains where the 100 ms comes from.
+refreshes, and `DBSCANCalculation` spans 2.681 s. The late reading changes them little: the
+same correction as in step 4 moves the traversal by at most 2.5% and `DBSCANCalculation` by
+at most 0.6%. No external power meter was used, so an error of the sensor itself is not
+known.
+
+Treat the short rows as estimates. That covers kernels under 100 ms, such as
+`TreeConstruction::generate_hierarchy` (82 ms) and its 331.5 W. It also covers blocks of a
+few hundred milliseconds, such as `tree_construction`, which the note does not count. The
+[Limits](../README.md#limits) section of the README explains where the 100 ms and the delay
+come from.
 
 ## 8. See the run on a timeline
 
