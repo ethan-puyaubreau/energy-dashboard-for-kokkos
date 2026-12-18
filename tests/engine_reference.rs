@@ -265,3 +265,11 @@ fn cyclic_parent_ids_do_not_hang() {
 
     assert_close(analysis.total_trace_energy_joules, 200.0);
 }
+#[test]
+fn event_with_id_zero_is_not_the_parent_of_root_events() {
+    let events = vec![region(0, 0, "A", 0.0, 1.0), region(1, 0, "B", 1.0, 3.0)];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (3.0, 100.0)]));
+
+    assert_energy(&analysis, "A", 100.0, 100.0);
+    assert_energy(&analysis, "B", 200.0, 200.0);
+}
