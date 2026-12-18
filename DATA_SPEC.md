@@ -55,7 +55,7 @@ Defines the continuous physical telemetry collected by the asynchronous sampling
 | :--- | :--- | :--- |
 | `timestamp_ns` | `uint64` | Measurement timestamp in nanoseconds since UNIX epoch |
 | `domain` | `string` | Subsystem domain: `GPU`, `CPU_PKG`, `CPU_DRAM`, `NODE` |
-| `device_id` | `uint32` | Device index (NVML index for a GPU, or CPU socket id) |
+| `device_id` | `uint32` | Device index (index of the GPU in `nvidia-smi` or `amd-smi`, or CPU socket id) |
 | `power_watts` | `float64` | Power in Watts, as the sensor reports it (see `power_sources` in 2.3 for the GPU readings) |
 | `energy_joules`| `float64` | (Optional) Hardware cumulative energy counter in Joules. Accepted but ignored by the analysis, the reference connector leaves it empty |
 
@@ -84,7 +84,8 @@ Constraints:
 | `hostname` | `string` | (Optional) Host the application ran on |
 | `kokkos_backend` | `string` | (Optional) Kokkos execution backend, for instance `CUDA` |
 | `device_count` | `uint32` | (Optional) Number of GPUs the connector sampled |
-| `power_sources` | `string[]` | (Optional) NVML reading used for each GPU sampled: `nvml_power_instant` or `nvml_power_usage` |
+| `power_sources` | `string[]` | (Optional) Reading used for each GPU sampled: `nvml_power_instant`, `nvml_power_usage` or `amdsmi_energy_counter` |
+| `power_scopes` | `string[]` | (Optional) What each reading covers, in the same order: `gpu` for the GPU alone, `apu` when the CPU cores of the same socket are included |
 | `gpu_uuids` | `string[]` | (Optional) UUID of each GPU sampled, in the same order as `power_sources` |
 | `start_epoch_ns` | `uint64` | (Optional) Connector start timestamp in nanoseconds since UNIX epoch |
 | `mpi_rank` | `uint32` | (Optional) MPI rank of the process, present only when the connector detects one |
@@ -100,24 +101,27 @@ Example:
   "kokkos_backend": "CUDA",
   "device_count": 1,
   "power_sources": ["nvml_power_instant"],
+  "power_scopes": ["gpu"],
   "gpu_uuids": ["GPU-2605bacc-e43f-44f3-a537-1d2a5bb5ab58"],
   "start_epoch_ns": 1723500000000000000,
   "mpi_rank": 0
 }
 ```
 
-`device_count` (number of GPUs sampled), `power_sources`, `gpu_uuids` and `mpi_rank`
-(present only under MPI or Slurm) are written by the reference connector. The analysis tool
-accepts them and does not use them. `kokkos_backend` is taken from the `KOKKOS_BACKEND`
-environment variable when set; otherwise the connector reports `CUDA` if it samples a GPU.
+`device_count` (number of GPUs sampled), `power_sources`, `power_scopes`, `gpu_uuids` and
+`mpi_rank` (present only under MPI or Slurm) are written by the reference connector. The
+analysis tool accepts them and does not use them. `kokkos_backend` is taken from the
+`KOKKOS_BACKEND` environment variable when set; otherwise the connector reports `CUDA` or
+`HIP` if it samples a GPU.
 
 The connector samples one GPU: the one behind the CUDA context that Kokkos has created when
-it loads the tools. `device_id` is the index of that GPU in `nvidia-smi`. It can differ from
-the CUDA device number, because `CUDA_VISIBLE_DEVICES` renumbers the devices.
+it loads the tools, or the current HIP device. `device_id` is the index of that GPU in
+`nvidia-smi` or `amd-smi`. It can differ from the CUDA or HIP device number, because variables
+such as `CUDA_VISIBLE_DEVICES` and `HIP_VISIBLE_DEVICES` renumber the devices.
 
-- If the process has no CUDA context (a Kokkos build without CUDA, for example), or if NVML
-  does not know the GPU, the connector prints a warning and samples nothing. `device_count`
-  is 0, `power_samples.csv` holds only its header, and the analysis tool refuses the trace.
+- If the process has no CUDA context or HIP device (a Kokkos build without a GPU backend, for
+  example), or if the vendor library cannot read the GPU, the connector prints a warning and
+  samples nothing. `device_count` is 0, `power_samples.csv` holds only its header, and the analysis tool refuses the trace.
 - If a process runs kernels on several GPUs, the connector samples only the first one. It
   prints a warning when a kernel starts on another GPU.
 
@@ -128,6 +132,12 @@ The connector picks the reading of each GPU once, at startup:
   it when the driver provides it. The field is in the NVML header from CUDA 12.2 on.
 - `nvml_power_usage`: `nvmlDeviceGetPowerUsage`, the fallback. NVIDIA documents it as a 1 s
   average on Ampere and newer GPUs, and as instant power on older GPUs and on GA100 (A100).
+- `amdsmi_energy_counter`: the energy counter of `amdsmi_get_energy_count`. Each sample is the
+  energy between two readings divided by the time between them, and its timestamp is the middle
+  of that interval. The connector converts the counter with the unit of the amdgpu driver,
+  2^-16 J (15.259 uJ). `amdsmi_get_energy_count` returns that unit rounded to 15.3 uJ, which
+  gives energies 0.27% higher. On an MI300A the counter covers the whole socket, CPU cores and
+  memory included, and the scope is `apu`.
 
 Versions 0.3.0 and 0.4.0 of the connector do not write `power_sources` or `gpu_uuids`. They
 always use `nvmlDeviceGetPowerUsage`, and they sample every GPU of the node.

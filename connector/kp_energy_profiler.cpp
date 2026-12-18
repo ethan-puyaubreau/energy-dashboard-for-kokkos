@@ -267,19 +267,34 @@ void check_kernel_device(uint32_t dev_id) {
 
 /**
  * @brief Telemetry sampling loop capturing physical GPU power without cumulative drift.
+ *
+ * For a cumulative counter, each sample is the mean power between two readings, placed at the
+ * middle of that interval: integrating the samples gives the energy of the counter back.
  */
 void sampler_loop() {
   const auto interval = std::chrono::milliseconds(20); // 50 Hz
   auto next_tick = std::chrono::steady_clock::now();
+  uint64_t last_ns = 0;
+  double last_joules = 0.0;
 
   while (g_running) {
     next_tick += interval;
 
     if (g_gpu && g_power_file.is_open()) {
       uint64_t ts = now_ns();
-      double watts = 0.0;
-      if (GpuSensor::read(&watts)) {
-        g_power_file << ts << ",GPU," << g_gpu->index << "," << watts << ",\n";
+      double value = 0.0;
+      if (GpuSensor::read(&value)) {
+        if (!g_gpu->counter) {
+          g_power_file << ts << ",GPU," << g_gpu->index << "," << value << ",\n";
+        } else if (last_ns == 0 || value < last_joules) {
+          last_ns = ts;
+          last_joules = value;
+        } else if (ts - last_ns >= 10'000'000) {  // a late tick comes too soon after the last one
+          const double watts = (value - last_joules) / (static_cast<double>(ts - last_ns) * 1e-9);
+          g_power_file << last_ns + (ts - last_ns) / 2 << ",GPU," << g_gpu->index << "," << watts << ",\n";
+          last_ns = ts;
+          last_joules = value;
+        }
       }
       g_power_file.flush();
     }
@@ -320,6 +335,7 @@ void write_metadata() {
          << "  \"kokkos_backend\": \"" << escape_json(detect_backend()) << "\",\n"
          << "  \"device_count\": " << (g_gpu ? 1 : 0) << ",\n"
          << "  \"power_sources\": [" << (g_gpu ? quote(g_gpu->source) : "") << "],\n"
+         << "  \"power_scopes\": [" << (g_gpu ? quote(g_gpu->scope) : "") << "],\n"
          << "  \"gpu_uuids\": [" << (g_gpu ? quote(g_gpu->uuid) : "") << "],\n"
          << "  \"start_epoch_ns\": " << now_ns();
     if (g_mpi_rank >= 0) {
