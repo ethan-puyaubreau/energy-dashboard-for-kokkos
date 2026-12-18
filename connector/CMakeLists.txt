@@ -9,7 +9,7 @@ find_package(Threads REQUIRED)
 # machines without a GPU.
 option(ENERGY_CONNECTOR_NVML_STUB "Build against the stubs in test/ (CI only)" OFF)
 
-add_library(energy_dashboard_connector SHARED kp_energy_profiler.cpp)
+add_library(energy_dashboard_connector SHARED kp_energy_profiler.cpp sensor_nvml.cpp)
 target_link_libraries(energy_dashboard_connector PRIVATE ${CMAKE_DL_LIBS})
 
 if(ENERGY_CONNECTOR_NVML_STUB)

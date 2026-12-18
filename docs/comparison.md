@@ -72,7 +72,7 @@ This project made another choice for two reasons:
   reads power when Caliper takes a snapshot. It then stores the mean of the last two readings,
   in whole Watts, and no energy. This tool needs every power sample taken during the run,
   with its time, and computes the energy afterwards. The service would have to be rewritten.
-- **Installation.** The connector here is one C++ file that depends only on NVML, and the
+- **Installation.** The connector here is a few C++ files that depend only on NVML, and the
   analysis is one binary. You do not have to build Caliper and Variorum.
 
 The cost is a separate tool to maintain, with fewer features around it. If you already use
