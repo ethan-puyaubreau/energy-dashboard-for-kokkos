@@ -4,7 +4,7 @@
 smoke=$1 lib=$2 backend=${3:-nvml}
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-unset CUDA_VISIBLE_DEVICES HIP_VISIBLE_DEVICES
+unset CUDA_VISIBLE_DEVICES HIP_VISIBLE_DEVICES ZE_AFFINITY_MASK ZES_ENABLE_SYSMAN
 failed=0
 
 # trace NAME [VAR=VALUE...]: one run, its files in $dir/NAME
@@ -72,6 +72,35 @@ check_amdsmi() {
   trace nocounter AMDSMI_STUB_NO_COUNTER=1
   readings nocounter ''
   expect 'no energy counter for HIP device 0' nocounter.log
+}
+
+check_level_zero() {
+  trace card0 ZE_AFFINITY_MASK=0
+  mean_power card0 0 100
+  expect '"power_sources": ["level_zero_energy_counter"]' card0/metadata.json
+  expect '"power_scopes": ["gpu"]' card0/metadata.json
+  expect '"kokkos_backend": "SYCL"' card0/metadata.json
+
+  trace card1 ZE_AFFINITY_MASK=1
+  mean_power card1 1 200
+  expect '"gpu_uuids": ["0f0e0d0c-0b0a-0908-0706-0504030201a1"]' card1/metadata.json
+
+  # Inside a SYCL process, the card is numbered among the visible ones.
+  trace sycl ZE_AFFINITY_MASK=1 ZES_ENABLE_SYSMAN=1
+  mean_power sycl 0 200
+  expect '"gpu_uuids": ["0f0e0d0c-0b0a-0908-0706-0504030201a1"]' sycl/metadata.json
+
+  trace twocards
+  readings twocards ''
+  expect 'can use 2 GPUs, no GPU is sampled. Set ZE_AFFINITY_MASK' twocards.log
+
+  trace nogpu ZE_STUB_NO_DEVICE=1
+  readings nogpu ''
+  expect 'finds no GPU, no GPU is sampled' nogpu.log
+
+  trace nopower ZE_AFFINITY_MASK=0 ZES_STUB_NO_POWER=1
+  readings nopower ''
+  expect 'no energy counter for this GPU' nopower.log
 }
 
 "check_$backend" || failed=1

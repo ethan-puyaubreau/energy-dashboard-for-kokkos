@@ -55,7 +55,7 @@ Defines the continuous physical telemetry collected by the asynchronous sampling
 | :--- | :--- | :--- |
 | `timestamp_ns` | `uint64` | Measurement timestamp in nanoseconds since UNIX epoch |
 | `domain` | `string` | Subsystem domain: `GPU`, `CPU_PKG`, `CPU_DRAM`, `NODE` |
-| `device_id` | `uint32` | Device index (index of the GPU in `nvidia-smi` or `amd-smi`, or CPU socket id) |
+| `device_id` | `uint32` | Device index (index of the GPU in `nvidia-smi`, `amd-smi` or `xpu-smi`, or CPU socket id) |
 | `power_watts` | `float64` | Power in Watts, as the sensor reports it (see `power_sources` in 2.3 for the GPU readings) |
 | `energy_joules`| `float64` | (Optional) Hardware cumulative energy counter in Joules. Accepted but ignored by the analysis, the reference connector leaves it empty |
 
@@ -84,7 +84,7 @@ Constraints:
 | `hostname` | `string` | (Optional) Host the application ran on |
 | `kokkos_backend` | `string` | (Optional) Kokkos execution backend, for instance `CUDA` |
 | `device_count` | `uint32` | (Optional) Number of GPUs the connector sampled |
-| `power_sources` | `string[]` | (Optional) Reading used for each GPU sampled: `nvml_power_instant`, `nvml_power_usage` or `amdsmi_energy_counter` |
+| `power_sources` | `string[]` | (Optional) Reading used for each GPU sampled: `nvml_power_instant`, `nvml_power_usage`, `amdsmi_energy_counter` or `level_zero_energy_counter` |
 | `power_scopes` | `string[]` | (Optional) What each reading covers, in the same order: `gpu` for the GPU alone, `apu` when the CPU cores of the same socket are included |
 | `gpu_uuids` | `string[]` | (Optional) UUID of each GPU sampled, in the same order as `power_sources` |
 | `start_epoch_ns` | `uint64` | (Optional) Connector start timestamp in nanoseconds since UNIX epoch |
@@ -111,13 +111,19 @@ Example:
 `device_count` (number of GPUs sampled), `power_sources`, `power_scopes`, `gpu_uuids` and
 `mpi_rank` (present only under MPI or Slurm) are written by the reference connector. The
 analysis tool accepts them and does not use them. `kokkos_backend` is taken from the
-`KOKKOS_BACKEND` environment variable when set; otherwise the connector reports `CUDA` or
-`HIP` if it samples a GPU.
+`KOKKOS_BACKEND` environment variable when set; otherwise the connector reports `CUDA`,
+`HIP` or `SYCL` if it samples a GPU.
 
 The connector samples one GPU: the one behind the CUDA context that Kokkos has created when
 it loads the tools, or the current HIP device. `device_id` is the index of that GPU in
-`nvidia-smi` or `amd-smi`. It can differ from the CUDA or HIP device number, because variables
-such as `CUDA_VISIBLE_DEVICES` and `HIP_VISIBLE_DEVICES` renumber the devices.
+`nvidia-smi`, `amd-smi` or `xpu-smi`. It can differ from the CUDA or HIP device number,
+because variables such as `CUDA_VISIBLE_DEVICES` and `HIP_VISIBLE_DEVICES` renumber the devices.
+
+SYCL has no C function that names the device in use. On Intel, the connector samples the card
+that Level Zero shows to the process. If it shows several, the connector samples nothing: set
+`ZE_AFFINITY_MASK` to one card per process. It does not check that the process uses the card.
+Inside a SYCL process, Level Zero numbers only the visible cards, so `device_id` is 0. Use
+`gpu_uuids` to identify the card.
 
 - If the process has no CUDA context or HIP device (a Kokkos build without a GPU backend, for
   example), or if the vendor library cannot read the GPU, the connector prints a warning and
@@ -138,6 +144,9 @@ The connector picks the reading of each GPU once, at startup:
   2^-16 J (15.259 uJ). `amdsmi_get_energy_count` returns that unit rounded to 15.3 uJ, which
   gives energies 0.27% higher. On an MI300A the counter covers the whole socket, CPU cores and
   memory included, and the scope is `apu`.
+- `level_zero_energy_counter`: the energy counter of `zesPowerGetEnergyCounter` for the whole
+  card, in microjoules, turned into samples the same way. On a card with two tiles it covers
+  both.
 
 Versions 0.3.0 and 0.4.0 of the connector do not write `power_sources` or `gpu_uuids`. They
 always use `nvmlDeviceGetPowerUsage`, and they sample every GPU of the node.

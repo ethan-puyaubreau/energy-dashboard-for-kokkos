@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the energy counter of amd-smi, because the power that amd-smi reports on an MI210 follows the
   load with a time constant of about 1.6 s. On an MI210 that alternates load and sleep, the
   energy of the trace is within 0.1% of the counter (3 runs).
+- The connector measures Intel GPUs. Build it with `-DENERGY_CONNECTOR_BACKEND=level_zero`. It
+  reads the energy counter of Level Zero Sysman. This backend is experimental:
+  it was checked with a Kokkos SYCL test program on a Max 1100, where the energy of the trace is
+  within 0.1% of the counter (3 runs).
 - `power_scopes` in `metadata.json` says what each reading covers: `gpu`, or `apu` when the CPU
   cores of the same socket are included.
 - `power_sources` in `metadata.json` names the reading used for each GPU.

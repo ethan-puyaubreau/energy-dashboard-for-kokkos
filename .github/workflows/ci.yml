@@ -78,11 +78,13 @@ jobs:
       - name: Check the trace files against the stubs
         run: ctest --test-dir build-connector --output-on-failure
 
-      - name: Check the amd-smi backend against its stub
+      - name: Check the amd-smi and Level Zero backends against their stubs
         run: |
-          cmake -S connector -B build-amdsmi -DENERGY_CONNECTOR_BACKEND=amdsmi -DENERGY_CONNECTOR_STUB=ON
-          cmake --build build-amdsmi
-          ctest --test-dir build-amdsmi --output-on-failure
+          for backend in amdsmi level_zero; do
+            cmake -S connector -B build-$backend -DENERGY_CONNECTOR_BACKEND=$backend -DENERGY_CONNECTOR_STUB=ON
+            cmake --build build-$backend
+            ctest --test-dir build-$backend --output-on-failure
+          done
 
       - name: Trace a simulated Kokkos run
         run: KOKKOS_TOOLS_OUTPUT_PATH=trace build-connector/connector_smoke build-connector/libenergy_dashboard_connector.so

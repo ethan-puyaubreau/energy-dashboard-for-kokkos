@@ -10,13 +10,13 @@ request is expected to follow. Everyone taking part is expected to follow the
 Please read this section before proposing a change to how energy is measured or
 attributed.
 
-- **GPUs only.** The connector reads NVIDIA and AMD GPUs. CPU and memory power are out of
+- **GPUs only.** The connector reads NVIDIA, AMD and Intel GPUs. CPU and memory power are out of
   scope for now. The trace format already accepts other domains, but no connector samples them.
 - **The analysis integrates power samples, whatever the GPU.** On NVIDIA, the samples are
-  instant power: the NVML energy counter gave unreliable measurements in practice. On AMD,
-  the connector derives them from the energy counter, because the power reading lags the load
-  by more than a second. The `energy_joules` column is parsed but ignored on purpose, please
-  do not reintroduce it.
+  instant power: the NVML energy counter gave unreliable measurements in practice. On AMD
+  and Intel, the connector derives them from the energy counter. The AMD power reading lags the
+  load by more than a second, and older Level Zero versions have no power reading. The
+  `energy_joules` column is parsed but ignored on purpose, please do not reintroduce it.
 - **The connector lives here.** The KokkosP connector that writes the traces is in
   [`connector/`](connector). It builds against stubs of the vendor libraries in CI,
   so it needs no GPU to develop. The earlier 2025 version is carried by the upstream `kokkos-tools` pull

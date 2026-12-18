@@ -257,7 +257,10 @@ std::string detect_backend() {
 void check_kernel_device(uint32_t dev_id) {
   static std::atomic<bool> warned{false};
   const int device = (dev_id >> 17) & 0x7f;
-  if (!g_gpu || dev_id >> 24 != g_gpu->kokkos_backend || device == g_gpu->runtime_device) return;
+  if (!g_gpu || g_gpu->runtime_device < 0 || dev_id >> 24 != g_gpu->kokkos_backend ||
+      device == g_gpu->runtime_device) {
+    return;
+  }
   if (!warned.exchange(true)) {
     std::cerr << "[energy-dashboard-connector] Warning: a kernel runs on " << g_gpu->runtime
               << " device " << device << ", but only device " << g_gpu->runtime_device
