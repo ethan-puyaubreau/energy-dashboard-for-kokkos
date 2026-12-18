@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A benchmark, `benchmark/duration_sweep.cpp`, that alternates a hot and a cold block of the
   same length, from 1 ms to 10 s. `benchmark/sweep_report.py` compares each block with the
   same workload running alone.
+- Results of that benchmark on an RTX 3080 Ti, in the README and `benchmark/results/`. Two
+  blocks that alternate every 30 ms or less read the same power. At 1 s the report shows
+  about 60% of the real difference, at 10 s about 90% (medians of 4 runs).
 
 ### Changed
 

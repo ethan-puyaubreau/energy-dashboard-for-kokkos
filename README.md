@@ -230,7 +230,8 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
   too, and the report has no note for them. On an A100 that alternates load and sleep of
   equal length (6 runs), the power of the load regions reads 2% below its settled level for
   3 s regions, 6% below for 1 s and 16% below for 300 ms. At 100 ms the load regions read
-  less power than the sleep regions.
+  less power than the sleep regions. [How short can a block be?](#how-short-can-a-block-be)
+  gives the figures for an RTX 3080 Ti, from 1 ms to 10 s.
 - On an RTX 3080 Ti (driver 610.88), reading instant power every 20 ms makes the NVML
   energy counter lose energy. Do not read that counter with another tool during a run.
 - Overlapping blocks share energy equally because a device reports a single power
@@ -239,6 +240,90 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
 
 Other tools read GPU power or energy, and some fit your case better (AMD or Intel GPUs, large
 MPI runs, code without Kokkos). See [how this tool compares to others](docs/comparison.md).
+
+---
+
+## How short can a block be?
+
+`benchmark/duration_sweep.cpp` measures how well the report tells two blocks apart. It
+alternates a hot and a cold block of the same length D:
+
+- hot: `parallel_reduce` over 32M doubles, again and again;
+- cold: a small `daxpy` (N = 4096), then 0.5 ms of sleep on the host, again and again.
+
+Each workload also runs alone for 30 s before and after the sweep. The mean of the two is
+the reference power of that workload. It comes from the same NVML sensor, once the power is
+steady: no external power meter was used.
+
+**Separation** is the hot power minus the cold power in the report, divided by the same
+difference between the references. At 1, the report fully tells the blocks apart. At 0,
+both blocks read the same power. Below 0, the cold block reads more power than the hot one.
+
+| Phase length D | Separation | Hot error (%) | Cold error (%) |
+| ---: | ---: | ---: | ---: |
+| 1 ms | 0.00 (0.00 to 0.00) | -38.6 (-42.7 to -31.3) | 61.9 (53.6 to 83.0) |
+| 3 ms | 0.00 (0.00 to 0.00) | -27.0 (-27.9 to -25.9) | 93.4 (91.8 to 97.3) |
+| 10 ms | 0.00 (0.00 to 0.00) | -28.0 (-30.3 to -26.1) | 90.8 (85.4 to 96.8) |
+| 30 ms | -0.01 (-0.01 to -0.01) | -28.3 (-32.1 to -26.3) | 91.4 (82.3 to 98.5) |
+| 100 ms | -0.18 (-0.28 to -0.16) | -41.8 (-48.8 to -32.1) | 89.9 (59.7 to 119.2) |
+| 300 ms | 0.26 (0.25 to 0.28) | -19.5 (-22.5 to -16.4) | 70.1 (64.0 to 75.3) |
+| 1000 ms | 0.62 (0.56 to 0.68) | -8.1 (-12.8 to -3.9) | 40.8 (38.7 to 43.5) |
+| 3000 ms | 0.75 (0.68 to 0.84) | -7.5 (-12.1 to -1.5) | 21.8 (20.6 to 22.7) |
+| 10000 ms | 0.91 (0.71 to 0.94) | -3.0 (-15.8 to -1.4) | 6.7 (6.0 to 7.2) |
+
+Each cell is the median of 4 runs, then the lowest and highest run. The error compares a
+block with its reference. Setup: RTX 3080 Ti that also drives a Windows desktop, driver
+610.88, WSL2, CUDA 13.2, Kokkos 5.2.2. The references are 302 to 311 W (hot) and
+115 to 116 W (cold). A block runs over D by at most one launch, so the 1 ms blocks last about
+1.1 to 1.2 ms (hot) and 1.3 to 1.4 ms (cold).
+
+What this means on that GPU:
+
+- Up to 30 ms, two blocks that alternate read the same power. The report cannot say which
+  one spends more.
+- At 100 ms, the order is wrong: the cold block reads more power than the hot one.
+- At 1 s, the report shows about 60% of the real difference, and at 10 s about 90%.
+
+Two things cause the error:
+
+- The reading is late. It crosses the middle of a step (215 W) about 0.1 s after the step
+  (medians of 101 to 137 ms over the 4 runs). This delay alone gives a separation of about
+  0.9 at 3 s.
+- The GPU itself is slow to settle. After a hot block, it draws about 147 W for 2 s before
+  it drops to 116 W. A cold block of 1 s therefore never reaches its reference, and part of
+  its error is power that the GPU really draws.
+
+The hot reference changed by -1.5%, -6.6%, +2.6% and -1.0% between the start and the end of
+the 4 runs, and the cold one by less than 1%. Treat a smaller error as unresolved. In the run
+at -6.6%, the hot workload itself slowed down: as few as 1,544 launches per second in a 10 s
+block, against 2,300 to 2,700 in the other runs. The likely cause is another program on the same
+computer. That run gives the worst hot error at 10 s (-15.8%).
+
+The 4 runs are runs 1, 2, 3 and 5. Run 4 is left out: another program took about 11 GB of GPU memory during it, and the hot
+reference was only 10% above the cold one. A run needs at least 25%.
+
+The 4 runs used a connector that sampled every GPU of the computer (there is only one). Run 6
+used the current connector, which samples only the GPU of the process. It gives a
+separation of 0.66 at 1 s, 0.81 at 3 s and 0.94 at 10 s. It is not in the table above.
+
+The tables of the 6 runs and the CSV file of the 4 runs are in
+[`benchmark/results/rtx3080ti`](benchmark/results/rtx3080ti). To run the sweep on your GPU
+(about 12 minutes, with nothing else on the GPU), build the connector as shown above, then:
+
+```bash
+KOKKOS_DIR=/path/to/lib/cmake/Kokkos benchmark/build.sh
+
+export KOKKOS_TOOLS_LIBS=$PWD/build-connector/libenergy_dashboard_connector.so
+export KOKKOS_TOOLS_OUTPUT_PATH=$PWD/sweep_1
+benchmark/build/duration_sweep
+
+energy-dashboard-for-kokkos analyze sweep_1 > sweep_1.txt
+python3 benchmark/sweep_report.py sweep_1 sweep_1.txt --gpu "RTX 3080 Ti" --run 1 --csv sweep.csv
+python3 benchmark/sweep_report.py --summarize sweep.csv
+```
+
+On WSL2, put `/usr/lib/wsl/lib` in `LD_LIBRARY_PATH` first: NVML is only found there. A trace
+takes about 110 MB.
 
 ---
 
