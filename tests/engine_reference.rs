@@ -203,3 +203,65 @@ fn devices_with_their_own_sampling_times_are_summed() {
     );
     assert_close(analysis.total_trace_energy_joules, 1000.0);
 }
+
+#[test]
+fn recursive_region_is_counted_once() {
+    let events = vec![
+        region(1, 0, "solve", 0.0, 6.0),
+        region(2, 1, "solve", 1.0, 5.0),
+        region(3, 2, "solve", 2.0, 3.0),
+        region(4, 0, "solve", 7.0, 8.0),
+    ];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (8.0, 100.0)]));
+
+    // The region is active from 0 s to 6 s and from 7 s to 8 s.
+    assert_energy(&analysis, "solve", 700.0, 700.0);
+    let solve = find(&analysis, "solve");
+    assert_eq!(solve.call_count, 4);
+    assert_close(solve.total_duration_sec, 7.0);
+    assert_close(solve.avg_power_watts, 100.0);
+}
+
+#[test]
+fn recursion_through_another_region_is_counted_once() {
+    let events = vec![
+        region(1, 0, "f", 0.0, 6.0),
+        region(2, 1, "g", 1.0, 5.0),
+        region(3, 2, "f", 2.0, 4.0),
+    ];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (6.0, 100.0)]));
+
+    assert_energy(&analysis, "f", 600.0, 400.0); // minus 1 s to 2 s and 4 s to 5 s
+    assert_energy(&analysis, "g", 400.0, 200.0);
+    assert_close(find(&analysis, "f").total_duration_sec, 6.0);
+}
+
+#[test]
+fn kernel_named_like_its_region_is_not_a_recursion() {
+    let kernel = Event {
+        category: RegionCategory::ParallelFor,
+        ..region(2, 1, "solve", 1.0, 2.0)
+    };
+    let events = vec![region(1, 0, "solve", 0.0, 3.0), kernel];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (3.0, 100.0)]));
+
+    let energies: Vec<_> = analysis
+        .regions
+        .iter()
+        .map(|r| (r.category, r.inclusive_energy_joules.round()))
+        .collect();
+    assert_eq!(
+        energies,
+        vec![
+            (RegionCategory::UserRegion, 300.0),
+            (RegionCategory::ParallelFor, 100.0)
+        ]
+    );
+}
+#[test]
+fn cyclic_parent_ids_do_not_hang() {
+    let events = vec![region(1, 2, "f", 0.0, 2.0), region(2, 1, "f", 1.0, 2.0)];
+    let analysis = analyze(events, gpu(&[(0.0, 100.0), (2.0, 100.0)]));
+
+    assert_close(analysis.total_trace_energy_joules, 200.0);
+}

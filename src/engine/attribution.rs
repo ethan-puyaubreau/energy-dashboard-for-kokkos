@@ -14,9 +14,11 @@ pub struct RegionMetrics {
     pub category: RegionCategory,
     /// Number of events in the family.
     pub call_count: usize,
-    /// Summed wall time of every event, in seconds.
+    /// Summed wall time of the events, in seconds. An event nested in another one of the
+    /// same family is left out, its time is already in the outer event.
     pub total_duration_sec: f64,
-    /// Energy spent while the region was active, children included.
+    /// Energy spent while the region was active, children included. Nested events of the
+    /// same family are counted once, as for the duration.
     pub inclusive_energy_joules: f64,
     /// Energy spent in the region itself, children excluded.
     pub exclusive_energy_joules: f64,
@@ -136,6 +138,18 @@ fn exclusive_energies(trace: &Trace, parents: &[Option<usize>]) -> Vec<f64> {
     }
 
     exclusive
+}
+
+/// Whether an ancestor of event `i` has the same name and category.
+///
+/// `depth` is the number of ancestors of the event. It also ends the walk when malformed
+/// parent identifiers form a cycle.
+fn is_recursive(trace: &Trace, parents: &[Option<usize>], depth: usize, i: usize) -> bool {
+    let event = &trace.events[i];
+    std::iter::successors(parents[i], |&p| parents[p])
+        .take(depth)
+        .map(|p| &trace.events[p])
+        .any(|p| p.category == event.category && p.name == event.name)
 }
 
 /// Total time in nanoseconds covered by at least one event.
@@ -270,9 +284,11 @@ pub fn analyze_trace(trace: &Trace) -> TraceAnalysis {
             });
 
         entry.count += 1;
-        entry.duration_sec += event.duration_sec();
-        entry.inclusive_joules += inclusive[i];
         entry.exclusive_joules += exclusive[i];
+        if !is_recursive(trace, &parents, depths[i], i) {
+            entry.duration_sec += event.duration_sec();
+            entry.inclusive_joules += inclusive[i];
+        }
     }
 
     let mut regions = Vec::new();

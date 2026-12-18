@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   driver does not provide that field. On an RTX 3080 Ti that alternates 1 s of load and 1 s
   of sleep, the average gave 219 W to the load and 256 W to the sleep. The instant reading
   gives 319 W and 163 W (means of 3 runs). Traces recorded on an A100 do not change.
+- `Energy Incl` and `Duration` no longer count a block twice when it is nested in a block
+  with the same name and category, as in a recursive function. `Calls` still counts every
+  call.
 
 ## [0.4.0] - 2026-12-16
 

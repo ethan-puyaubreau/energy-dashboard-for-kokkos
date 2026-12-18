@@ -163,6 +163,8 @@ Output example (rows below 0.1% trimmed):
 ## Reading the report
 
 - **Energy Incl** is the energy spent while a block was active, children included.
+  When a block is nested in a block with the same name and category (a recursive
+  function), only the outer one counts in **Duration** and **Energy Incl**.
 - **Energy Self** is the energy spent in the block itself, children excluded. The
   `% Self` column is based on it, so percentages sum to 100% with the idle row.
 - **Idle (outside events)** is the energy measured while no instrumented block was
