@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the error and returns the exit code of the application.
 - The Perfetto export no longer writes its file a few bytes at a time. A trace of 57,000
   events takes 0.4 s instead of 16 s on Windows.
+- `benchmark/run.sh` no longer needs Variorum, Grafana or a `setup.sh` script. It runs
+  `energy_bench` with the connector and prints the energy report of the trace.
 
 ## [0.4.0] - 2026-12-16
 
