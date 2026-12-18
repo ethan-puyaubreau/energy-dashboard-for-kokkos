@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `run --keep-trace <DIR>` refuses a directory that already holds a trace. Before, files of
+  an older run could be reported as part of the new one.
 - A trace whose `spec_version` is not 1.x is refused with an error. Before, it was read
   as if it were version 1. A trace without `metadata.json` is still accepted.
 
