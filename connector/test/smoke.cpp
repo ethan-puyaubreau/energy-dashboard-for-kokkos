@@ -1,6 +1,8 @@
 // Loads the connector the way Kokkos Tools does and fires one region around one
 // kernel, so CI can analyze the trace it writes. Usage: connector_smoke <libenergy_dashboard_connector.so>
+// Set SMOKE_SIGTERM to stop on that signal inside a second region, like a job out of time.
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -43,6 +45,11 @@ int main(int argc, char **argv) {
   end_for(kernel);
   std::this_thread::sleep_for(100ms);
   pop();
+  if (std::getenv("SMOKE_SIGTERM")) {
+    push("Unfinished");
+    std::this_thread::sleep_for(1500ms);
+    std::raise(SIGTERM);
+  }
   finalize();
   dlclose(lib);
   return 0;

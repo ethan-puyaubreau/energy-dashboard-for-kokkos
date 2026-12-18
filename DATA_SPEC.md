@@ -41,6 +41,9 @@ id,parent_id,name,category,start_ns,end_ns
 
 Constraints:
 - The file must contain at least one event.
+- The rows can be in any order. The connector appends the events that have ended about once
+  per second. If a signal stops the application, the blocks still open are missing, and a
+  `parent_id` can then refer to a block that is not in the file.
 - `end_ns` must be greater than or equal to `start_ns`.
 - A child event is expected to lie within its parent. Events that overlap without
   being nested share the energy of the overlapping interval.

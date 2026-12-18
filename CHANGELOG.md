@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The connector no longer samples every GPU of the node. It samples the one the process uses,
   so a kernel is no longer charged for the power of the other GPUs.
 - A program name that contains `"` or `\` no longer makes `metadata.json` unreadable.
+- A job stopped by a signal, such as a Slurm time limit, no longer loses all its events. The
+  connector writes the finished ones about once per second. Blocks still open are lost.
 
 ## [0.4.0] - 2026-12-16
 
