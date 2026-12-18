@@ -7,8 +7,10 @@
 #include <chrono>
 #include <climits>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -75,15 +77,17 @@ std::ofstream g_events_file;
 std::ofstream g_power_file;
 
 /**
- * @brief GPU discovered by NVML and the power reading used for it.
+ * @brief GPU sampled by the connector and the power reading used for it.
  */
 struct GpuDevice {
   nvmlDevice_t handle;
+  unsigned int index;  // NVML index, not the number CUDA gives after CUDA_VISIBLE_DEVICES
+  std::string uuid;
   bool instant;  // false: nvmlDeviceGetPowerUsage, for drivers without the instant field
 };
 
 /**
- * @brief All available physical GPUs discovered by NVML.
+ * @brief The GPU this process uses, or empty when it uses none.
  */
 std::vector<GpuDevice> g_nvml_devices;
 
@@ -273,6 +277,55 @@ bool read_instant_power(nvmlDevice_t dev, unsigned int *power_mw) {
 }
 
 /**
+ * @brief CUDA device number of the sampled GPU, or -1 when there is none.
+ */
+int g_cuda_device = -1;
+
+/**
+ * @brief Finds the UUID of the GPU behind the current CUDA context.
+ *
+ * Kokkos creates its CUDA context before it loads the tools. The CUDA driver library is
+ * looked up in the process instead of linked, so the connector builds and runs without CUDA.
+ * @return UUID in the NVML format, or an empty string when the process has no CUDA context.
+ */
+std::string find_cuda_gpu_uuid() {
+  void *cuda = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_NOLOAD);
+  if (!cuda) return "";
+  auto get_device = reinterpret_cast<int (*)(int *)>(dlsym(cuda, "cuCtxGetDevice"));
+  auto get_uuid = reinterpret_cast<int (*)(unsigned char *, int)>(dlsym(cuda, "cuDeviceGetUuid"));
+  unsigned char bytes[16];
+  int device = -1;
+  std::string uuid;
+  if (get_device && get_uuid && get_device(&device) == 0 && get_uuid(bytes, device) == 0) {
+    g_cuda_device = device;
+    uuid = "GPU-";
+    for (int i = 0; i < 16; ++i) {
+      char hex[3];
+      std::snprintf(hex, sizeof(hex), "%02x", bytes[i]);
+      if (i == 4 || i == 6 || i == 8 || i == 10) uuid += '-';
+      uuid += hex;
+    }
+  }
+  dlclose(cuda);
+  return uuid;
+}
+
+/**
+ * @brief Warns once when a kernel runs on a CUDA device that is not sampled.
+ * @param dev_id Kokkos Tools device id: 8 bits of backend, 7 of device, 17 of instance.
+ */
+void check_kernel_device(uint32_t dev_id) {
+  static std::atomic<bool> warned{false};
+  constexpr uint32_t cuda_backend = 2;
+  const int device = (dev_id >> 17) & 0x7f;
+  if (g_cuda_device < 0 || dev_id >> 24 != cuda_backend || device == g_cuda_device) return;
+  if (!warned.exchange(true)) {
+    std::cerr << "[energy-dashboard-connector] Warning: a kernel runs on CUDA device " << device
+              << ", but only device " << g_cuda_device << " is sampled\n";
+  }
+}
+
+/**
  * @brief Telemetry sampling loop capturing physical GPU power without cumulative drift.
  */
 void sampler_loop() {
@@ -290,7 +343,7 @@ void sampler_loop() {
         if (gpu.instant ? read_instant_power(gpu.handle, &power_mw)
                         : nvmlDeviceGetPowerUsage(gpu.handle, &power_mw) == NVML_SUCCESS) {
           double watts = static_cast<double>(power_mw) / 1000.0;
-          g_power_file << ts << ",GPU," << i << "," << watts << ",\n";
+          g_power_file << ts << ",GPU," << gpu.index << "," << watts << ",\n";
         }
       }
       g_power_file.flush();
@@ -316,6 +369,10 @@ void write_metadata() {
     for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
       meta << (i ? ", " : "")
            << (g_nvml_devices[i].instant ? "\"nvml_power_instant\"" : "\"nvml_power_usage\"");
+    }
+    meta << "],\n  \"gpu_uuids\": [";
+    for (size_t i = 0; i < g_nvml_devices.size(); ++i) {
+      meta << (i ? ", " : "") << '"' << g_nvml_devices[i].uuid << '"';
     }
     meta << "],\n"
          << "  \"start_epoch_ns\": " << now_ns();
@@ -438,20 +495,21 @@ void init() {
 
   // Init NVML before generating metadata
   if (nvmlInit() == NVML_SUCCESS) {
-    unsigned int dev_count = 0;
-    if (nvmlDeviceGetCount(&dev_count) == NVML_SUCCESS && dev_count > 0) {
-      for (unsigned int i = 0; i < dev_count; ++i) {
-        nvmlDevice_t dev;
-        if (nvmlDeviceGetHandleByIndex(i, &dev) == NVML_SUCCESS) {
-          unsigned int power_mw = 0;
-          g_nvml_devices.push_back({dev, read_instant_power(dev, &power_mw)});
-        }
-      }
-      if (!g_nvml_devices.empty()) {
-        g_nvml_ok = true;
-        std::cout << "[energy-dashboard-connector] NVML initialized with "
-                  << g_nvml_devices.size() << " GPU device(s)\n";
-      }
+    const std::string uuid = find_cuda_gpu_uuid();
+    nvmlDevice_t dev;
+    unsigned int index = 0;
+    if (!uuid.empty() && nvmlDeviceGetHandleByUUID(uuid.c_str(), &dev) == NVML_SUCCESS &&
+        nvmlDeviceGetIndex(dev, &index) == NVML_SUCCESS) {
+      unsigned int power_mw = 0;
+      g_nvml_devices.push_back({dev, index, uuid, read_instant_power(dev, &power_mw)});
+      g_nvml_ok = true;
+      std::cout << "[energy-dashboard-connector] Sampling GPU " << index << " (" << uuid << ")\n";
+    } else if (uuid.empty()) {
+      std::cerr << "[energy-dashboard-connector] Warning: this process has no CUDA device, "
+                   "no GPU is sampled\n";
+    } else {
+      std::cerr << "[energy-dashboard-connector] Warning: NVML does not know GPU " << uuid
+                << ", no GPU is sampled\n";
     }
   } else {
     std::cerr << "[energy-dashboard-connector] Warning: NVML init failed, running without GPU telemetry\n";
@@ -577,7 +635,8 @@ void kokkosp_pop_profile_region() {
  * @param devID Device identifier.
  * @param kID Pointer to receive kernel ID.
  */
-void kokkosp_begin_parallel_for(const char *name, uint32_t, uint64_t *kID) {
+void kokkosp_begin_parallel_for(const char *name, uint32_t devID, uint64_t *kID) {
+  KokkosTools::EnergyProfiler::check_kernel_device(devID);
   KokkosTools::EnergyProfiler::push_event(name, "PARALLEL_FOR", kID);
 }
 
@@ -595,7 +654,8 @@ void kokkosp_end_parallel_for(uint64_t kID) {
  * @param devID Device identifier.
  * @param kID Pointer to receive kernel ID.
  */
-void kokkosp_begin_parallel_reduce(const char *name, uint32_t, uint64_t *kID) {
+void kokkosp_begin_parallel_reduce(const char *name, uint32_t devID, uint64_t *kID) {
+  KokkosTools::EnergyProfiler::check_kernel_device(devID);
   KokkosTools::EnergyProfiler::push_event(name, "PARALLEL_REDUCE", kID);
 }
 
@@ -613,7 +673,8 @@ void kokkosp_end_parallel_reduce(uint64_t kID) {
  * @param devID Device identifier.
  * @param kID Pointer to receive kernel ID.
  */
-void kokkosp_begin_parallel_scan(const char *name, uint32_t, uint64_t *kID) {
+void kokkosp_begin_parallel_scan(const char *name, uint32_t devID, uint64_t *kID) {
+  KokkosTools::EnergyProfiler::check_kernel_device(devID);
   KokkosTools::EnergyProfiler::push_event(name, "PARALLEL_SCAN", kID);
 }
 

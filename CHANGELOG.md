@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Before, such energies were printed like measured ones.
 - A comparison page, `docs/comparison.md`, that says what other GPU power and energy tools do
   and when one of them is the better choice.
+- `gpu_uuids` in `metadata.json` gives the UUID of the GPU sampled.
 
 ### Changed
 
@@ -22,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an older run could be reported as part of the new one.
 - A trace whose `spec_version` is not 1.x is refused with an error. Before, it was read
   as if it were version 1. A trace without `metadata.json` is still accepted.
+- The connector samples no GPU when the process has no CUDA context, and prints a warning.
+  The analysis then stops on the empty `power_samples.csv`.
 
 ### Fixed
 
@@ -45,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   events takes 0.4 s instead of 16 s on Windows.
 - `benchmark/run.sh` no longer needs Variorum, Grafana or a `setup.sh` script. It runs
   `energy_bench` with the connector and prints the energy report of the trace.
+- The connector no longer samples every GPU of the node. It samples the one the process uses,
+  so a kernel is no longer charged for the power of the other GPUs.
 
 ## [0.4.0] - 2026-12-16
 
