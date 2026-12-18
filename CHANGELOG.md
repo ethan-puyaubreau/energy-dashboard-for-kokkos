@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call.
 - An event with `id` 0 is no longer taken as the parent of every root event.
 - Blocks with equal energy no longer change order from one analysis to the next.
+- `run` no longer loses a finished run. It checks the `--report` and `--perfetto` paths
+  before the launch, and it keeps the trace when the analysis fails.
+- `run` no longer returns 1 when the application succeeds and the analysis fails. It prints
+  the error and returns the exit code of the application.
 - The Perfetto export no longer writes its file a few bytes at a time. A trace of 57,000
   events takes 0.4 s instead of 16 s on Windows.
 

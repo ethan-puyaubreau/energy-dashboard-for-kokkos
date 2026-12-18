@@ -1,19 +1,37 @@
 //! Launch of an application instrumented with the energy connector.
 
 use anyhow::{Context, Result};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::path::Path;
 use std::process::Command;
 use tempfile::tempdir;
 
 use crate::{analyze_and_report, print_stdout};
 
+/// Check that an export can be written to `path`, so that a typo is found before a long run.
+fn check_export_path(path: &Path) -> Result<()> {
+    let existed = path.exists();
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .with_context(|| format!("Cannot write to {}", path.display()))?;
+    if !existed {
+        // Another rank checking the same path may have removed the file already
+        let _ = fs::remove_file(path);
+    }
+    Ok(())
+}
+
 /// Run a command instrumented with the Kokkos energy connector library.
 ///
-/// Returns the exit code of the application so that batch jobs see its failures.
-/// The trace of a failed application is still analyzed when it can be loaded.
+/// Returns the exit code of the application, even when the analysis fails: a batch job then
+/// sees the result of the application itself. The trace of a failed application is still
+/// analyzed when it can be loaded.
 /// Raw trace files are kept in `keep_trace` when given, otherwise they are
-/// written to a temporary directory removed on exit.
+/// written to a temporary directory, removed on exit unless the analysis fails.
+///
+/// An error is returned only when the application was not launched.
 pub fn run_instrumented_command(
     lib_path: &Path,
     app_args: &[String],
@@ -27,7 +45,11 @@ pub fn run_instrumented_command(
         );
     }
 
-    let tmp_dir;
+    for path in [perfetto, report_html].into_iter().flatten() {
+        check_export_path(path)?;
+    }
+
+    let mut tmp_dir = None;
     let trace_path = match keep_trace {
         Some(dir) => {
             fs::create_dir_all(dir)
@@ -35,8 +57,8 @@ pub fn run_instrumented_command(
             dir
         }
         None => {
-            tmp_dir = tempdir().context("Failed to create temporary trace directory")?;
-            tmp_dir.path()
+            let dir = tempdir().context("Failed to create temporary trace directory")?;
+            tmp_dir.insert(dir).path()
         }
     };
 
@@ -73,15 +95,26 @@ pub fn run_instrumented_command(
     // A process killed by a signal has no exit code
     let code = status.code().unwrap_or(1);
 
-    print_stdout("\n  [energy-dashboard-for-kokkos] Application finished. Analyzing trace...\n")?;
-    match analyze_and_report(trace_path, perfetto, report_html) {
-        Ok(()) => Ok(code),
-        Err(err) if code != 0 => {
-            eprintln!("  [energy-dashboard-for-kokkos] Could not analyze trace: {err:#}");
-            Ok(code)
+    let analysis = print_stdout(
+        "\n  [energy-dashboard-for-kokkos] Application finished. Analyzing trace...\n",
+    )
+    .map_err(anyhow::Error::from)
+    .and_then(|()| analyze_and_report(trace_path, perfetto, report_html));
+
+    if let Err(err) = analysis {
+        eprintln!("  [energy-dashboard-for-kokkos] Could not analyze trace: {err:#}");
+        // The run may have taken hours: do not lose its trace
+        if fs::read_dir(trace_path).is_ok_and(|mut files| files.next().is_some()) {
+            eprintln!(
+                "  [energy-dashboard-for-kokkos] Trace kept in: {}",
+                trace_path.display()
+            );
+            if let Some(dir) = tmp_dir {
+                let _ = dir.keep();
+            }
         }
-        Err(err) => Err(err),
     }
+    Ok(code)
 }
 
 #[cfg(test)]
