@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A note in the terminal and HTML reports when events overlap a gap in the power readings:
   more than five sampling periods without a reading, or a device with a single reading.
   Before, such energies were printed like measured ones.
+- A comparison page, `docs/comparison.md`, that says what other GPU power and energy tools do
+  and when one of them is the better choice.
 
 ### Changed
 
