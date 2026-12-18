@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call.
 - An event with `id` 0 is no longer taken as the parent of every root event.
 - Blocks with equal energy no longer change order from one analysis to the next.
+- `analyze` no longer ignores `rank_<N>` directories in silence when the same directory
+  also holds a trace of its own. It prints a warning.
 - `run` no longer loses a finished run. It checks the `--report` and `--perfetto` paths
   before the launch, and it keeps the trace when the analysis fails.
 - `run` no longer returns 1 when the application succeeds and the analysis fails. It prints

@@ -201,3 +201,25 @@ fn multi_rank_directory_gets_one_report_and_export_per_rank() {
         assert!(out.path().join(format!("report_{name}.html")).exists());
     }
 }
+
+#[test]
+fn rank_directories_next_to_a_trace_are_reported_as_ignored() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("rank_0")).unwrap();
+    for file in ["events.csv", "power_samples.csv"] {
+        let source = fixtures.join("synthetic_run").join(file);
+        std::fs::copy(&source, dir.path().join(file)).unwrap();
+        std::fs::copy(&source, dir.path().join("rank_0").join(file)).unwrap();
+    }
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_energy-dashboard-for-kokkos"))
+        .arg("analyze")
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("Warning: "), "{stderr}");
+    assert!(stderr.contains("1 rank directory"), "{stderr}");
+}

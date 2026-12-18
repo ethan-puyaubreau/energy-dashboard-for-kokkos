@@ -17,10 +17,16 @@ pub use power_csv::parse_power_csv;
 /// Rank directories are returned in rank order. When `dir` holds the trace files
 /// itself, or no rank directory is found, `dir` is returned alone.
 pub fn trace_dirs(dir: &Path) -> Vec<PathBuf> {
-    if dir.join("events.csv").exists() {
-        return vec![dir.to_path_buf()];
+    let ranks = rank_dirs(dir);
+    if ranks.is_empty() || dir.join("events.csv").exists() {
+        vec![dir.to_path_buf()]
+    } else {
+        ranks
     }
+}
 
+/// List the `rank_<N>` subdirectories of `dir` that hold trace files, in rank order.
+pub fn rank_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut ranks: Vec<(u64, PathBuf)> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -34,12 +40,7 @@ pub fn trace_dirs(dir: &Path) -> Vec<PathBuf> {
         })
         .collect();
     ranks.sort();
-
-    if ranks.is_empty() {
-        vec![dir.to_path_buf()]
-    } else {
-        ranks.into_iter().map(|(_, path)| path).collect()
-    }
+    ranks.into_iter().map(|(_, path)| path).collect()
 }
 
 /// Ingest an entire trace directory.

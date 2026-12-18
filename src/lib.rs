@@ -47,6 +47,22 @@ pub fn analyze_and_report(
     report_html: Option<&Path>,
 ) -> Result<()> {
     let dirs = parser::trace_dirs(trace_dir);
+    if dirs[0] == trace_dir {
+        // Files of two runs: the trace format does not say which one is the latest
+        let ignored = parser::rank_dirs(trace_dir).len();
+        if ignored > 0 {
+            eprintln!(
+                "  [energy-dashboard-for-kokkos] Warning: {} holds a trace and {ignored} rank \
+                 {}. Only the trace is analyzed. The files come from different runs.",
+                trace_dir.display(),
+                if ignored == 1 {
+                    "directory"
+                } else {
+                    "directories"
+                }
+            );
+        }
+    }
     if dirs.len() == 1 {
         return analyze_single(&dirs[0], perfetto, report_html);
     }
