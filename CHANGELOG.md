@@ -9,7 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `power_sources` in `metadata.json` names the NVML reading used for each GPU.
+- The connector measures AMD GPUs. Build it with `-DENERGY_CONNECTOR_BACKEND=amdsmi`. It reads
+  the energy counter of amd-smi, because the power that amd-smi reports on an MI210 follows the
+  load with a time constant of about 1.6 s. On an MI210 that alternates load and sleep, the
+  energy of the trace is within 0.1% of the counter (3 runs).
+- `power_scopes` in `metadata.json` says what each reading covers: `gpu`, or `apu` when the CPU
+  cores of the same socket are included.
+- `power_sources` in `metadata.json` names the reading used for each GPU.
 - A note in the terminal and HTML reports when events overlap a gap in the power readings:
   more than five sampling periods without a reading, or a device with a single reading.
   Before, such energies were printed like measured ones.

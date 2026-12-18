@@ -10,14 +10,16 @@ request is expected to follow. Everyone taking part is expected to follow the
 Please read this section before proposing a change to how energy is measured or
 attributed.
 
-- **NVIDIA GPUs only.** Other devices are out of scope for now. The trace format
-  already accepts other domains, but no connector samples them.
-- **Sampled power is the only reference.** The NVML cumulative energy counter gave
-  unreliable measurements in practice. The `energy_joules` column is parsed but
-  ignored on purpose, please do not reintroduce it.
+- **GPUs only.** The connector reads NVIDIA and AMD GPUs. CPU and memory power are out of
+  scope for now. The trace format already accepts other domains, but no connector samples them.
+- **The analysis integrates power samples, whatever the GPU.** On NVIDIA, the samples are
+  instant power: the NVML energy counter gave unreliable measurements in practice. On AMD,
+  the connector derives them from the energy counter, because the power reading lags the load
+  by more than a second. The `energy_joules` column is parsed but ignored on purpose, please
+  do not reintroduce it.
 - **The connector lives here.** The KokkosP connector that writes the traces is in
-  [`connector/`](connector). It builds against an NVML stub in CI, so it needs no GPU
-  to develop. The earlier 2025 version is carried by the upstream `kokkos-tools` pull
+  [`connector/`](connector). It builds against stubs of the vendor libraries in CI,
+  so it needs no GPU to develop. The earlier 2025 version is carried by the upstream `kokkos-tools` pull
   requests linked in the README. Report connector bugs in this repository.
 
 The attribution rules are described in the README under "Reading the Report" and the
@@ -59,7 +61,7 @@ cargo run -- analyze examples/rtx3080ti_energy_bench --report report.html
 | `src/engine` | Power integration, energy attribution and the `run` command |
 | `src/report` | Terminal table, Perfetto export and HTML report |
 | `src/lib.rs` | Analysis and export pipeline shared by both commands |
-| `connector/` | KokkosP connector (C++), with the NVML code apart in `sensor_nvml.cpp`, an NVML stub and a smoke test for CI |
+| `connector/` | KokkosP connector (C++): one `sensor_*.cpp` per vendor library, with stubs and a smoke test for CI |
 | `benchmark/` | Kokkos application used to produce real traces |
 | `tests/` | Integration tests on the fixtures in `tests/fixtures`, and engine tests with values computed by hand |
 | `examples/` | Traces recorded on real GPUs, used by the tutorial and the regression tests |

@@ -23,8 +23,16 @@ Attributes measured GPU energy to the regions and kernels of a Kokkos applicatio
 
 ## Requirements
 
-Energy is measured on **NVIDIA GPUs only**. CPU packages, DRAM and other
+Energy is measured on **NVIDIA and AMD GPUs only**. CPU packages, DRAM and other
 accelerators are not sampled by the connector.
+
+| GPU | Reading | Status |
+| :--- | :--- | :--- |
+| NVIDIA | Instant power, NVML | Stable |
+| AMD | Energy counter, amd-smi | Stable, validated on an MI210 only |
+
+A backend is stable when it has been validated on a real card with a real Kokkos application.
+It is experimental until then.
 
 ### Analysis tool (`energy-dashboard-for-kokkos`)
 
@@ -35,9 +43,10 @@ accelerators are not sampled by the connector.
 ### Profiling connector (`libenergy_dashboard_connector.so`)
 
 - Linux x86_64, native or WSL2.
-- NVIDIA driver providing NVML (`libnvidia-ml.so`, installed with the driver). Power
-  readings do not require root privileges.
-- CMake 3.18 or newer and the CUDA toolkit, which provides NVML (`find_package(CUDAToolkit)`).
+- CMake 3.18 or newer and the library that reads the GPU. One build reads one vendor. None of
+  the readings require root privileges:
+  - NVIDIA: NVML, from the driver (`libnvidia-ml.so`) and the CUDA toolkit (`find_package(CUDAToolkit)`).
+  - AMD: amd-smi, from ROCm (`find_package(amd_smi)`).
 - GCC 10 or newer, or any compiler supporting `-std=c++20`.
 - Kokkos built with Kokkos Tools support, which is enabled by default.
 
@@ -55,6 +64,7 @@ accelerators are not sampled by the connector.
 | :--- | :--- |
 | NVIDIA GeForce RTX 3080 Ti (Ampere) | Connector and analysis, Ubuntu on WSL2, Kokkos 5.2.2 CUDA backend |
 | NVIDIA A100 SXM4 (Ampere) | Connector, driver 610.43, Kokkos 5.2.2 CUDA backend |
+| AMD Instinct MI210 | Connector, ROCm 7.1.1, Kokkos 5.0.2 HIP backend, ArborX DBSCAN |
 | NVIDIA H100 NVL (Hopper) | Analysis of the 128 ArborX DBSCAN runs traced in 2025 and [published with the SMC 2025 poster](https://github.com/ethan-puyaubreau/smc2025-gpu-energy-poster#data-and-reproduction), converted to this format; one run is a regression test |
 
 ---
@@ -85,19 +95,22 @@ The resulting standalone binary is located at `target/release/energy-dashboard-f
 
 ### 2. Generate a trace with the profiling connector
 
-The KokkosP connector is in [`connector/`](connector): a few C++ files whose only
-dependency is NVML. It writes the trace format described in [DATA_SPEC.md](DATA_SPEC.md).
-CI builds it against an NVML stub, traces a simulated Kokkos run with it and analyzes the
+The KokkosP connector is in [`connector/`](connector). Its only dependency is the
+library that reads the GPU. It writes the trace format described in [DATA_SPEC.md](DATA_SPEC.md).
+CI builds it against stubs of these libraries, traces a simulated Kokkos run and analyzes the
 result. The upstream pull requests
 ([#299](https://github.com/kokkos/kokkos-tools/pull/299),
 [#301](https://github.com/kokkos/kokkos-tools/pull/301)) carry the earlier 2025 connector.
 
-Build it with CMake (needs the CUDA toolkit for NVML):
+Build it with CMake:
 ```bash
 cmake -S connector -B build-connector -DCMAKE_BUILD_TYPE=Release
 cmake --build build-connector
 # -> build-connector/libenergy_dashboard_connector.so
 ```
+
+That build reads NVIDIA GPUs. For AMD GPUs, add
+`-DENERGY_CONNECTOR_BACKEND=amdsmi -DCMAKE_PREFIX_PATH=/opt/rocm` to the first command.
 
 Traces written by the 2025 version of the connector, such as the ones published with the
 [SMC 2025 poster](https://github.com/ethan-puyaubreau/smc2025-gpu-energy-poster#data-and-reproduction),
@@ -191,8 +204,8 @@ Output example (rows below 0.1% trimmed):
 - Each power series (one per domain and device) is integrated on its own with the
   trapezoidal rule, then the series are summed.
 - Power is linearly interpolated at block boundaries.
-- Sampled power is the only reference, so one method applies to every device; hardware
-  cumulative energy counters are ignored.
+- Sampled power is the only input, so one method applies to every device. The `energy_joules`
+  column is ignored. On AMD GPUs the connector turns the energy counter into power samples.
 - Blocks that overlap without being nested, such as concurrent kernels, share the
   energy of the overlapping interval equally.
 
@@ -218,7 +231,7 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
 - The connector samples one GPU per process: the one Kokkos uses. Another program running on
   the same GPU is counted too. Versions 0.3.0 and 0.4.0 sample every GPU of the node, and the
   report adds them all.
-- The connector samples power every 20 ms, but NVML itself refreshes the power
+- On NVIDIA GPUs the connector samples power every 20 ms, but NVML itself refreshes the power
   reading only about every 100 ms, from the last 25 ms of each interval. Those figures
   were measured on A100 and H100 GPUs (Yang, Adamek and Armour, SC24). Other GPUs refresh
   differently (about every 20 ms on a Quadro GV100), but the 100 ms floor is applied to
@@ -231,6 +244,12 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
   equal length (6 runs), the power of the load regions reads 2% below its settled level for
   3 s regions, 6% below for 1 s and 16% below for 300 ms. At 100 ms the load regions read
   less power than the sleep regions.
+- On AMD GPUs the counter changes about every millisecond, so the sampling period of 20 ms
+  sets the limit. At each change of load, up to about 20 ms of energy blends into the
+  neighboring region. On an MI210 that alternates load and sleep of equal length (3 runs), the
+  total energy is within 0.1% of the counter. The load regions read 0.3% low for 3 s regions,
+  0.8% for 1 s, 2% for 300 ms and 6% for 100 ms. The sleep regions read 1%, 3%, 11% and 28%
+  high. The note under the report still gives the 100 ms of NVML for these GPUs.
 - On an RTX 3080 Ti (driver 610.88), reading instant power every 20 ms makes the NVML
   energy counter lose energy. Do not read that counter with another tool during a run.
 - Overlapping blocks share energy equally because a device reports a single power

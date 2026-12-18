@@ -96,7 +96,8 @@ std::optional<Gpu> open() {
   }
   unsigned int power_mw = 0;
   g_instant = read_instant_power(g_device, &power_mw);
-  return Gpu{index, uuid, g_instant ? "nvml_power_instant" : "nvml_power_usage", "CUDA", 2, cuda_device};
+  return Gpu{index, uuid, g_instant ? "nvml_power_instant" : "nvml_power_usage", "gpu", false,
+             "CUDA", 2, cuda_device};
 }
 
 bool read(double *value) {
