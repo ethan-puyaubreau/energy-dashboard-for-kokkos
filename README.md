@@ -180,6 +180,11 @@ Output example (rows below 0.1% trimmed):
 - A final note appears when events are shorter than the power readings resolve (the
   sampling period or the NVML refresh, whichever is longer), with the share of such
   events. See Limits below.
+- Another note appears when events overlap a gap in the power readings. A gap is more than
+  five sampling periods in a row without a reading, on any device. With the 20 ms period
+  of the connector, that is more than 100 ms. The time before the first reading and after
+  the last one counts too. If a device has a single reading, the whole run is a gap. The
+  energy of these events is estimated from the nearest readings.
 
 ### Attribution rules
 

@@ -1,7 +1,7 @@
 //! Attribution of the measured energy to Kokkos regions and kernels.
 
 use super::integrate::integrate_energy_joules;
-use crate::model::{DeviceDomain, RegionCategory, Trace};
+use crate::model::{DeviceDomain, PowerSeries, RegionCategory, Trace};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -65,6 +65,13 @@ pub struct TraceAnalysis {
     ///
     /// The power of such events is interpolated between readings, not measured.
     pub short_event_fraction: f64,
+    /// Number of events that overlap a gap in the readings of any power series.
+    ///
+    /// A gap is more than five sampling periods of the series without a reading. When a
+    /// series has a single reading, the whole trace is a gap.
+    pub gap_event_count: usize,
+    /// Longest gap that overlaps an event, in seconds. 0 when there is none.
+    pub longest_gap_sec: f64,
     /// Per-region metrics sorted by inclusive energy, highest first.
     ///
     /// Regions with equal energy keep the order of the trace.
@@ -178,20 +185,72 @@ fn covered_ns(trace: &Trace) -> u64 {
 /// shorter than that are not measured on their own, however fast the connector samples.
 const NVML_REFRESH_NS: u64 = 100_000_000;
 
+/// Median of a list of durations, `None` when it is empty.
+fn median_ns(mut intervals: Vec<u64>) -> Option<u64> {
+    if intervals.is_empty() {
+        return None;
+    }
+    let mid = intervals.len() / 2;
+    Some(*intervals.select_nth_unstable(mid).1)
+}
+
 /// Median interval in nanoseconds between consecutive samples of the same series.
 fn median_sampling_period_ns(trace: &Trace) -> Option<u64> {
-    let mut intervals: Vec<u64> = trace
+    let intervals = trace
         .series
         .iter()
         .flat_map(|s| s.samples.windows(2))
         .map(|w| w[1].timestamp_ns - w[0].timestamp_ns)
         .collect();
-    if intervals.is_empty() {
-        return None;
-    }
+    median_ns(intervals)
+}
 
-    let mid = intervals.len() / 2;
-    Some(*intervals.select_nth_unstable(mid).1)
+/// Stretches of a series without a reading for more than five of its sampling periods, in
+/// time order. The time before the first reading and after the last one counts too.
+fn reading_gaps(series: &PowerSeries, start_ns: u64, end_ns: u64) -> Vec<(u64, u64)> {
+    let readings = series.samples.iter().map(|s| s.timestamp_ns);
+    let intervals =
+        |times: Vec<u64>| -> Vec<(u64, u64)> { times.windows(2).map(|w| (w[0], w[1])).collect() };
+    let period = median_ns(
+        intervals(readings.clone().collect())
+            .iter()
+            .map(|(a, b)| b - a)
+            .collect(),
+    );
+    let limit = period.map_or(0, |p| p.saturating_mul(5));
+
+    let times = std::iter::once(start_ns)
+        .chain(readings)
+        .chain(std::iter::once(end_ns));
+    let mut gaps = intervals(times.collect());
+    gaps.retain(|(a, b)| b - a > limit);
+    gaps
+}
+
+/// Count the events that overlap a gap of any series, and measure the longest such gap.
+fn events_over_gaps(trace: &Trace, start_ns: u64, end_ns: u64) -> (usize, u64) {
+    let gaps: Vec<_> = trace
+        .series
+        .iter()
+        .map(|s| reading_gaps(s, start_ns, end_ns))
+        .collect();
+
+    let mut count = 0;
+    let mut longest = 0;
+    for e in &trace.events {
+        let overlapped = gaps.iter().flat_map(|gaps| {
+            let first = gaps.partition_point(|&(_, end)| end <= e.start_ns);
+            gaps[first..]
+                .iter()
+                .take_while(|&&(start, _)| start < e.end_ns)
+        });
+        let event_longest = overlapped.map(|(start, end)| end - start).max();
+        if let Some(gap) = event_longest {
+            count += 1;
+            longest = longest.max(gap);
+        }
+    }
+    (count, longest)
 }
 
 /// Analyze a complete trace and compute energy attribution per region/kernel.
@@ -264,6 +323,8 @@ pub fn analyze_trace(trace: &Trace) -> TraceAnalysis {
     } else {
         short_events as f64 / trace.events.len() as f64
     };
+
+    let (gap_event_count, longest_gap_ns) = events_over_gaps(trace, min_start, max_end);
 
     // Aggregate by (name, category)
     struct Agg {
@@ -341,6 +402,8 @@ pub fn analyze_trace(trace: &Trace) -> TraceAnalysis {
         sampling_period_sec: sampling_period_ns.map(|ns| ns as f64 / 1_000_000_000.0),
         resolution_sec: resolution_ns.map(|ns| ns as f64 / 1_000_000_000.0),
         short_event_fraction,
+        gap_event_count,
+        longest_gap_sec: longest_gap_ns as f64 / 1_000_000_000.0,
         regions,
     }
 }

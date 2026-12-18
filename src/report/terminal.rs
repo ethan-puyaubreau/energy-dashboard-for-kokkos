@@ -35,6 +35,19 @@ pub fn sampling_note(analysis: &TraceAnalysis) -> Option<String> {
     ))
 }
 
+/// Describe how many events overlap a gap in the power readings, `None` without any.
+pub fn gap_note(analysis: &TraceAnalysis) -> Option<String> {
+    if analysis.gap_event_count == 0 {
+        return None;
+    }
+    let events: usize = analysis.regions.iter().map(|r| r.call_count).sum();
+    Some(format!(
+        "{} of {events} events overlap a gap in the power readings (longest {:.3} s), their \
+         power is estimated from the nearest readings rather than measured.",
+        analysis.gap_event_count, analysis.longest_gap_sec
+    ))
+}
+
 /// Print summary table and metadata to standard output.
 pub fn print_terminal_report(trace: &Trace, analysis: &TraceAnalysis) -> std::io::Result<()> {
     crate::print_stdout(&render_terminal_report(trace, analysis))
@@ -127,7 +140,10 @@ pub fn render_terminal_report(trace: &Trace, analysis: &TraceAnalysis) -> String
         );
     }
 
-    if let Some(note) = sampling_note(analysis) {
+    for note in [sampling_note(analysis), gap_note(analysis)]
+        .into_iter()
+        .flatten()
+    {
         let _ = writeln!(out, "\n  Note: {note}");
     }
     out.push('\n');
