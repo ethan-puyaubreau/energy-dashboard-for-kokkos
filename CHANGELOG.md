@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an older run could be reported as part of the new one.
 - A trace whose `spec_version` is not 1.x is refused with an error. Before, it was read
   as if it were version 1. A trace without `metadata.json` is still accepted.
+- The example trace `examples/rtx3080ti_energy_bench` is recorded again with instant power.
+  The old one held 1 s averages. The `MatVec` region goes from 839.08 J to 944.20 J, and
+  `Reduction` from 1082.61 J to 1212.94 J. The kernels also ran more often in the same time,
+  so the new reading does not explain the whole difference.
 - The connector samples no GPU when the process has no CUDA context, and prints a warning.
   The analysis then stops on the empty `power_samples.csv`.
 

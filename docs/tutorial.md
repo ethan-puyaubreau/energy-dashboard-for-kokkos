@@ -183,7 +183,7 @@ each block.
 
 ## 10. When kernels are too short: the RTX trace
 
-The second example is a benchmark that launches 56,766 small kernels in 10 s on an
+The second example is a benchmark that launches 68,483 small kernels in 10 s on an
 RTX 3080 Ti:
 
 ```bash
@@ -194,19 +194,26 @@ Three rows of its table, and the note under it:
 
 | Block / Kernel | Category | Calls | Duration (s) | Energy Incl (J) | Energy Self (J) | Avg Power (W) | % Self |
 |----------------|----------|------:|-------------:|----------------:|----------------:|--------------:|-------:|
-| Reduction | USER_REGION | 1 | 4.000 | 1082.61 | 18.99 | 270.6 | 0.9% |
-| MatVec | USER_REGION | 1 | 4.000 | 839.08 | 12.37 | 209.8 | 0.6% |
-| daxpy | PARALLEL_FOR | 39882 | 1.835 | 215.53 | 215.53 | 117.5 | 10.0% |
+| Reduction | USER_REGION | 1 | 4.000 | 1212.94 | 8.16 | 303.2 | 0.3% |
+| MatVec | USER_REGION | 1 | 4.000 | 944.20 | 7.00 | 236.0 | 0.3% |
+| daxpy | PARALLEL_FOR | 47891 | 1.896 | 218.26 | 218.26 | 115.1 | 9.1% |
 
 ```text
-  Note: 99.9% of events are shorter than 100 ms (sampling every 20.4 ms, NVML refresh about 100 ms), their power is interpolated between readings rather than measured.
+  Note: 99.9% of events are shorter than 100 ms (sampling every 20.0 ms, NVML refresh about 100 ms), their power is interpolated between readings rather than measured.
 ```
 
-Almost no kernel lasts one NVML refresh. The `daxpy` row still reports 215.53 J over 39882
+Almost no kernel lasts one NVML refresh. The `daxpy` row still reports 218.26 J over 47891
 calls, but it adds up interpolated values, so it remains an estimate. The `MatVec` and
-`Reduction` regions last 4 s each, about 40 refreshes: their energy, 839.08 J and
-1082.61 J, is the figure to quote. The rule is the same as in step 7: quote blocks much
-longer than 100 ms, and treat short kernels as estimates.
+`Reduction` regions last 4 s each, about 40 refreshes: quote their energy, rounded to about
+944 J and 1213 J. Over three runs of the benchmark, each figure varies by at most 0.5%.
+
+Both figures read a little low, because the power readings arrive late and each region
+starts after a block that draws less power. The same correction as in step 4 raises `MatVec`
+by at most 1.7% and `Reduction` by at most 0.5%. No external power meter was used, so an
+error of the sensor itself is not known.
+
+The rule is the same as in step 7: quote blocks much longer than 100 ms, and treat short
+kernels as estimates.
 
 ## Next steps
 
