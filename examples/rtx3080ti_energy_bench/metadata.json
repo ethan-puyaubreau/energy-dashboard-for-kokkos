@@ -3,5 +3,7 @@
   "app_name": "energy_bench",
   "hostname": "wsl-rtx3080ti",
   "kokkos_backend": "CUDA",
-  "start_epoch_ns": 1790173599449800373
+  "device_count": 1,
+  "power_sources": ["nvml_power_instant"],
+  "start_epoch_ns": 1797699569034180243
 }
