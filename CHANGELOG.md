@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The README, the tutorial and the example trace name the GPU of the SMC 2025 poster runs
+  correctly: an H100 PCIe, not an H100 NVL.
 - The connector no longer reads a 1 s power average on Ampere (except A100) and newer GPUs.
   It reads `NVML_FI_DEV_POWER_INSTANT`, and falls back to `nvmlDeviceGetPowerUsage` when the
   driver does not provide that field. On an RTX 3080 Ti that alternates 1 s of load and 1 s
