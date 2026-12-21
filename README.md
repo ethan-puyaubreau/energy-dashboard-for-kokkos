@@ -207,6 +207,45 @@ Each rank samples only the GPU it uses. When every rank has its own GPU, you can
 energies of the ranks. When two ranks share a GPU, both report the energy of the whole GPU:
 do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
 
+### Recording regions only
+
+A GPU runs kernels in the background. To time one kernel, Kokkos has to wait for the GPU
+before and after it: this wait is a fence. By default, Kokkos fences around every kernel
+when the connector is loaded. This slows down programs that launch many short kernels.
+
+Set `KOKKOS_TOOLS_REGION_DEPTH` to fence and record only regions:
+
+```bash
+KOKKOS_TOOLS_REGION_DEPTH=2 energy-dashboard-for-kokkos run --lib /path/to/libenergy_dashboard_connector.so -- ./my_app
+```
+
+A number keeps that many levels of nested regions: 1 keeps the outermost regions, 2 adds the
+regions directly inside them. `all` keeps every region. Each thread counts its own levels.
+This mode needs Kokkos 3.4 or newer and a program that opens regions
+(`Kokkos::Profiling::pushRegion`).
+
+The report then has no rows and no call counts for kernels, deep copies and deeper regions.
+Their time and energy count in the "Energy Self" of the region around them, or in the "Idle"
+row when no region is open. Every row left is measured between two fences. The limits below
+still apply.
+
+Time and energy added by the connector to a fixed number of kernels, on an A100 SXM4 with
+Kokkos 5.2.2 (medians of 4 runs, energy from the NVML counter):
+
+| Kernels | Time per kernel without the connector | Fences around kernels | Fences at regions |
+| :--- | :--- | :--- | :--- |
+| 1,200,000 | 4.2 us | +268% time, +166% energy | +4% time, +3% energy |
+| 240,000 | 19 us | +61% time, +30% energy | 0% time, 0% energy |
+| 5,000 | 0.9 ms | +1.5% time, +2% energy | 0% time, 0% energy |
+
+Libraries open regions too, and each recorded one adds two fences. The MueLu solver of
+Trilinos opens thousands of them. Plain conjugate gradient on 160^3 unknowns takes 14% longer
+than without the connector with fences around kernels, 10% longer with fences at every
+region, and 0.4% longer with a depth of 2 (A100, medians of 5 runs).
+
+The figures for fences at regions come from a development version of this mode that placed the
+same fences and also recorded the kernels and the deeper regions.
+
 ### Limits
 
 - The connector reads instant power when the driver provides it. Otherwise it reads

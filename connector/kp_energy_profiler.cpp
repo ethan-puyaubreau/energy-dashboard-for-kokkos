@@ -143,6 +143,7 @@ struct FinishedEvent {
 struct ThreadEventBuffer {
   std::mutex finished_mutex;  // the writer thread takes finished_events once per second
   std::vector<ActiveEvent> active_stack;
+  size_t unrecorded_regions = 0;  // open regions below the depth limit, all inside active_stack
   std::vector<FinishedEvent> finished_events;
 
   ThreadEventBuffer() {
@@ -386,9 +387,40 @@ std::string escape_json(const std::string &text) {
 }
 
 /**
+ * @brief Reads KOKKOS_TOOLS_REGION_DEPTH: a number of nesting levels from 1, or "all".
+ * @return Deepest region to record, or 0 to record every region and kernel (the default).
+ */
+size_t read_region_depth() {
+  const char *value = std::getenv("KOKKOS_TOOLS_REGION_DEPTH");
+  if (!value || !*value) return 0;
+  if (std::strcmp(value, "all") == 0) return SIZE_MAX;
+  const size_t depth =
+      std::strspn(value, "0123456789") == std::strlen(value) ? std::strtoul(value, nullptr, 10) : 0;
+  if (depth == 0) {
+    std::cerr << "[energy-dashboard-connector] Warning: KOKKOS_TOOLS_REGION_DEPTH is neither a "
+                 "number from 1 nor \"all\", every kernel is recorded\n";
+  }
+  return depth;
+}
+
+/**
+ * @brief Deepest region recorded in region mode, 0 outside it. An outermost region has depth 1.
+ */
+const size_t g_region_depth = read_region_depth();
+
+/**
+ * @brief Kokkos fence, set only in region mode.
+ *
+ * While it is null, Kokkos fences around every kernel and region, and all are recorded.
+ * Otherwise the connector fences and records regions only, down to g_region_depth.
+ */
+void (*g_region_fence)(uint32_t) = nullptr;
+
+/**
  * @brief Writes session metadata JSON according to V1 specification.
  */
 void write_metadata() {
+  static const uint64_t start_ns = now_ns();
   std::ofstream meta(g_out_dir + "/metadata.json");
   if (meta.is_open()) {
     meta << "{\n"
@@ -407,7 +439,11 @@ void write_metadata() {
       meta << (i ? ", " : "") << '"' << g_nvml_devices[i].uuid << '"';
     }
     meta << "],\n"
-         << "  \"start_epoch_ns\": " << now_ns();
+         << "  \"fences\": \"" << (g_region_fence ? "regions" : "kernels") << "\",\n";
+    if (g_region_fence && g_region_depth != SIZE_MAX) {
+      meta << "  \"region_depth\": " << g_region_depth << ",\n";
+    }
+    meta << "  \"start_epoch_ns\": " << start_ns;
     if (g_mpi_rank >= 0) {
       meta << ",\n  \"mpi_rank\": " << g_mpi_rank;
     }
@@ -538,6 +574,59 @@ void pop_event(uint64_t kID) {
       break;
     }
   }
+}
+
+/**
+ * @brief Records entering a region, after a fence in region mode.
+ * @param name Region name label.
+ */
+void push_region(const char *name) {
+  if (!g_running) return;
+  if (g_region_fence) {
+    ThreadEventBuffer &buf = get_thread_buffer();
+    if (buf.active_stack.size() >= g_region_depth) {
+      ++buf.unrecorded_regions;
+      return;
+    }
+    g_region_fence(0);
+  }
+  push_event(name, "USER_REGION", nullptr);
+}
+
+/**
+ * @brief Records leaving a region, after a fence in region mode.
+ */
+void pop_region() {
+  if (!g_running) return;
+  if (g_region_fence) {
+    ThreadEventBuffer &buf = get_thread_buffer();
+    if (buf.unrecorded_regions > 0) {
+      --buf.unrecorded_regions;
+      return;
+    }
+    g_region_fence(0);
+  }
+  pop_event(0);
+}
+
+/**
+ * @brief Records the start of a kernel, except in region mode.
+ * @param name Kernel name label.
+ * @param cat Event category.
+ * @param dev_id Kokkos Tools device id.
+ * @param kID Pointer to receive kernel ID.
+ */
+void begin_kernel(const char *name, const char *cat, uint32_t dev_id, uint64_t *kID) {
+  check_kernel_device(dev_id);
+  if (!g_region_fence) push_event(name, cat, kID);
+}
+
+/**
+ * @brief Records the end of a kernel, except in region mode.
+ * @param kID Kernel ID returned by begin_kernel.
+ */
+void end_kernel(uint64_t kID) {
+  if (!g_region_fence) pop_event(kID);
 }
 
 /**
@@ -678,14 +767,14 @@ void kokkosp_finalize_library() {
  * @param name Region name label.
  */
 void kokkosp_push_profile_region(const char *name) {
-  KokkosTools::EnergyProfiler::push_event(name, "USER_REGION", nullptr);
+  KokkosTools::EnergyProfiler::push_region(name);
 }
 
 /**
  * @brief KokkosP pop user region callback.
  */
 void kokkosp_pop_profile_region() {
-  KokkosTools::EnergyProfiler::pop_event(0);
+  KokkosTools::EnergyProfiler::pop_region();
 }
 
 /**
@@ -695,8 +784,7 @@ void kokkosp_pop_profile_region() {
  * @param kID Pointer to receive kernel ID.
  */
 void kokkosp_begin_parallel_for(const char *name, uint32_t devID, uint64_t *kID) {
-  KokkosTools::EnergyProfiler::check_kernel_device(devID);
-  KokkosTools::EnergyProfiler::push_event(name, "PARALLEL_FOR", kID);
+  KokkosTools::EnergyProfiler::begin_kernel(name, "PARALLEL_FOR", devID, kID);
 }
 
 /**
@@ -704,7 +792,7 @@ void kokkosp_begin_parallel_for(const char *name, uint32_t devID, uint64_t *kID)
  * @param kID Kernel ID returned during begin callback.
  */
 void kokkosp_end_parallel_for(uint64_t kID) {
-  KokkosTools::EnergyProfiler::pop_event(kID);
+  KokkosTools::EnergyProfiler::end_kernel(kID);
 }
 
 /**
@@ -714,8 +802,7 @@ void kokkosp_end_parallel_for(uint64_t kID) {
  * @param kID Pointer to receive kernel ID.
  */
 void kokkosp_begin_parallel_reduce(const char *name, uint32_t devID, uint64_t *kID) {
-  KokkosTools::EnergyProfiler::check_kernel_device(devID);
-  KokkosTools::EnergyProfiler::push_event(name, "PARALLEL_REDUCE", kID);
+  KokkosTools::EnergyProfiler::begin_kernel(name, "PARALLEL_REDUCE", devID, kID);
 }
 
 /**
@@ -723,7 +810,7 @@ void kokkosp_begin_parallel_reduce(const char *name, uint32_t devID, uint64_t *k
  * @param kID Kernel ID returned during begin callback.
  */
 void kokkosp_end_parallel_reduce(uint64_t kID) {
-  KokkosTools::EnergyProfiler::pop_event(kID);
+  KokkosTools::EnergyProfiler::end_kernel(kID);
 }
 
 /**
@@ -733,8 +820,7 @@ void kokkosp_end_parallel_reduce(uint64_t kID) {
  * @param kID Pointer to receive kernel ID.
  */
 void kokkosp_begin_parallel_scan(const char *name, uint32_t devID, uint64_t *kID) {
-  KokkosTools::EnergyProfiler::check_kernel_device(devID);
-  KokkosTools::EnergyProfiler::push_event(name, "PARALLEL_SCAN", kID);
+  KokkosTools::EnergyProfiler::begin_kernel(name, "PARALLEL_SCAN", devID, kID);
 }
 
 /**
@@ -742,12 +828,42 @@ void kokkosp_begin_parallel_scan(const char *name, uint32_t devID, uint64_t *kID
  * @param kID Kernel ID returned during begin callback.
  */
 void kokkosp_end_parallel_scan(uint64_t kID) {
-  KokkosTools::EnergyProfiler::pop_event(kID);
+  KokkosTools::EnergyProfiler::end_kernel(kID);
 }
 
 struct Kokkos_Profiling_SpaceHandle {
   char name[64];
 };
+
+struct Kokkos_Tools_ToolSettings {
+  bool requires_global_fencing;
+  bool padding[255];
+};
+
+struct Kokkos_Tools_ToolProgrammingInterface {
+  void (*fence)(uint32_t);
+  void (*padding[31])();
+};
+
+/**
+ * @brief KokkosP callback that asks whether Kokkos must fence around every kernel.
+ *
+ * Kokkos 3.4 and newer call it after kokkosp_init_library.
+ */
+void kokkosp_request_tool_settings(const uint32_t, struct Kokkos_Tools_ToolSettings *settings) {
+  settings->requires_global_fencing = KokkosTools::EnergyProfiler::g_region_depth == 0;
+}
+
+/**
+ * @brief KokkosP callback that gives the tool a fence function, called after the settings.
+ */
+void kokkosp_provide_tool_programming_interface(
+    const uint32_t, struct Kokkos_Tools_ToolProgrammingInterface actions) {
+  if (KokkosTools::EnergyProfiler::g_region_depth > 0) {
+    KokkosTools::EnergyProfiler::g_region_fence = actions.fence;
+    KokkosTools::EnergyProfiler::write_metadata();
+  }
+}
 
 /**
  * @brief KokkosP begin deep copy callback for data transfers.
@@ -763,6 +879,7 @@ void kokkosp_begin_deep_copy(
     struct Kokkos_Profiling_SpaceHandle dst_handle, const char* dst_name, const void*,
     struct Kokkos_Profiling_SpaceHandle src_handle, const char* src_name, const void*,
     uint64_t size) {
+  if (KokkosTools::EnergyProfiler::g_region_fence) return;
   std::string label = "deep_copy [";
   label += (src_name && *src_name) ? src_name : src_handle.name;
   label += " -> ";
@@ -777,7 +894,7 @@ void kokkosp_begin_deep_copy(
  * @brief KokkosP end deep copy callback.
  */
 void kokkosp_end_deep_copy() {
-  KokkosTools::EnergyProfiler::pop_event(0);
+  KokkosTools::EnergyProfiler::end_kernel(0);
 }
 
 } // extern "C"

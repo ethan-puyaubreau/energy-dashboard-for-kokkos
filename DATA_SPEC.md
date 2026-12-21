@@ -86,6 +86,8 @@ Constraints:
 | `device_count` | `uint32` | (Optional) Number of GPUs the connector sampled |
 | `power_sources` | `string[]` | (Optional) NVML reading used for each GPU sampled: `nvml_power_instant` or `nvml_power_usage` |
 | `gpu_uuids` | `string[]` | (Optional) UUID of each GPU sampled, in the same order as `power_sources` |
+| `fences` | `string` | (Optional) Where the run waited for the GPU: `kernels` (around every kernel and region) or `regions` (at the boundaries of the recorded regions only) |
+| `region_depth` | `uint64` | (Optional) Deepest region recorded, 1 for the outermost ones. Present only when `fences` is `regions` and a limit was set |
 | `start_epoch_ns` | `uint64` | (Optional) Connector start timestamp in nanoseconds since UNIX epoch |
 | `mpi_rank` | `uint32` | (Optional) MPI rank of the process, present only when the connector detects one |
 
@@ -101,6 +103,7 @@ Example:
   "device_count": 1,
   "power_sources": ["nvml_power_instant"],
   "gpu_uuids": ["GPU-2605bacc-e43f-44f3-a537-1d2a5bb5ab58"],
+  "fences": "kernels",
   "start_epoch_ns": 1723500000000000000,
   "mpi_rank": 0
 }
@@ -120,6 +123,12 @@ the CUDA device number, because `CUDA_VISIBLE_DEVICES` renumbers the devices.
   is 0, `power_samples.csv` holds only its header, and the analysis tool refuses the trace.
 - If a process runs kernels on several GPUs, the connector samples only the first one. It
   prints a warning when a kernel starts on another GPU.
+
+`fences` is `regions` when `KOKKOS_TOOLS_REGION_DEPTH` is set to `all` or to a number from 1,
+and Kokkos (3.4 or newer) lets the connector place the fences. `events.csv` then holds only
+`USER_REGION` events, down to `region_depth` when it is present. Kernels, deep copies and
+deeper regions are not in the trace: their time and energy count in the region around them.
+A trace without `fences` comes from a connector that always waits around every kernel.
 
 The connector picks the reading of each GPU once, at startup:
 

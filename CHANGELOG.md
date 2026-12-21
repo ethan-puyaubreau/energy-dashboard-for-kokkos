@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A comparison page, `docs/comparison.md`, that says what other GPU power and energy tools do
   and when one of them is the better choice.
 - `gpu_uuids` in `metadata.json` gives the UUID of the GPU sampled.
+- `KOKKOS_TOOLS_REGION_DEPTH` makes the connector wait for the GPU at region boundaries only,
+  and record these regions only: `all` keeps every region, a number `n` keeps the `n` outer
+  levels. The trace then has no kernel rows. On an A100, plain conjugate gradient in MueLu
+  takes 0.4% longer than without the connector with a depth of 2, against 14% longer by
+  default. `fences` and `region_depth` in `metadata.json` record the choice. The default does
+  not change.
 
 ### Changed
 
