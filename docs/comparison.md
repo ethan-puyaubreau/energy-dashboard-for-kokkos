@@ -17,7 +17,8 @@ Its limits:
 - It computes energy from power samples. It does not read the energy counter of the GPU.
 - NVML refreshes its power reading about every 100 ms on A100 and H100 GPUs, so the energy of
   a shorter kernel is interpolated. See [Limits](../README.md#limits).
-- No full validation of its results is published yet. The power reading arrives about 100 ms
+- Its results were never compared with an external power meter. [The validation
+  page](validation.md) gives the errors measured so far. The power reading arrives about 100 ms
   late, so regions longer than 100 ms can be wrong too. On an A100, the power of a 300 ms
   region reads 16% low. See [Limits](../README.md#limits).
 

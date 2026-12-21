@@ -237,6 +237,9 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
   value. With the default Kokkos global fencing, kernels do not overlap and this
   rule never applies.
 
+[How far can you trust the results?](docs/validation.md) gives the measured errors, what is not
+validated, and how to run the tests again.
+
 Other tools read GPU power or energy, and some fit your case better (AMD or Intel GPUs, large
 MPI runs, code without Kokkos). See [how this tool compares to others](docs/comparison.md).
 
