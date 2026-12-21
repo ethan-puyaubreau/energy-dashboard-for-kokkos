@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Results of that benchmark on an RTX 3080 Ti, in the README and `benchmark/results/`. Two
   blocks that alternate every 30 ms or less read the same power. At 1 s the report shows
   about 60% of the real difference, at 10 s about 90% (medians of 4 runs).
+- A validation page, `docs/validation.md`, with the measured errors, what is not validated and
+  how to run the tests again. On an A100, the total energy agrees with the NVML energy counter
+  within -0.8% to +1.3% (10 blocks, 4 or 6 runs each).
 
 ### Changed
 
