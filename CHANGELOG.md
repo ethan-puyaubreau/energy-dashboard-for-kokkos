@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A validation page, `docs/validation.md`, with the measured errors, what is not validated and
   how to run the tests again. On an A100, the total energy agrees with the NVML energy counter
   within -0.8% to +1.3% (10 blocks, 4 or 6 runs each).
+- Scripts in `benchmark/rerun` that run the A100 duration sweep, the cost of the connector's
+  fences and the MueLu comparison again. They wait for an idle GPU and stop if another process
+  uses it. `benchmark/fence_cost.cpp` is the program behind the cost per kernel.
 
 ### Changed
 

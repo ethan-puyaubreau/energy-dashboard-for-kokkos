@@ -175,11 +175,11 @@ time differs between them, the comparison of their energy is biased.
 | RTX 3080 Ti table | `python3 benchmark/sweep_report.py --summarize benchmark/results/rtx3080ti/sweep.csv` |
 | A100 table | `python3 benchmark/sweep_report.py --summarize benchmark/results/a100/sweep.csv` |
 | Share of idle power in the H100 example | `energy-dashboard-for-kokkos analyze examples/h100_arborx_fdbscan`: 94.5 W times the duration of `HalfTraversal`, divided by its energy |
-| MueLu | The driver options below, once with `KOKKOS_TOOLS_LIBS` set and once without |
-| Steps, replays, counter checks, cost per kernel | Not in this repository yet: the programs, the scripts and the raw data are missing |
+| A100 sweep, cost per kernel, counter check on GPU 2, MueLu | The scripts of [`benchmark/rerun`](../benchmark/rerun/README.md). They have not run on the A100 in this form. |
+| Steps, replays, counter checks on GPU 0 and on the RTX 3080 Ti | Not in this repository yet: the programs, the scripts and the raw data are missing |
 
-The MueLu runs use `scaling-gpu.xml` from `packages/muelu/test/scaling` in Trilinos, one GPU and
-one rank:
+`benchmark/rerun/muelu.sh` runs the MueLu driver with the options below, `scaling-gpu.xml` from
+`packages/muelu/test/scaling` in Trilinos, one GPU and one rank:
 
 ```bash
 ARGS="--matrixType=Laplace3D --nx=130 --ny=130 --nz=130 --xml=scaling-gpu.xml --tol=1e-8 --stacked-timer"

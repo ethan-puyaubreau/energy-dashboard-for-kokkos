@@ -1,5 +1,6 @@
 /target
 /benchmark/build/
+/rerun-results/
 **/*.rs.bk
 
 # Editor & OS
