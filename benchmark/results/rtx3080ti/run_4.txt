@@ -1,5 +1,5 @@
 
-  energy-dashboard-for-kokkos - App: duration_sweep (Host: MASTER, Backend: CUDA)
+  energy-dashboard-for-kokkos - App: duration_sweep (Host: wsl-rtx3080ti, Backend: CUDA)
 ┌─────────────────────────────────────────────┬─────────────────┬────────┬──────────────┬─────────────────┬─────────────────┬───────────────┬────────┐
 │ Block / Kernel                              ┆ Category        ┆ Calls  ┆ Duration (s) ┆ Energy Incl (J) ┆ Energy Self (J) ┆ Avg Power (W) ┆ % Self │
 ╞═════════════════════════════════════════════╪═════════════════╪════════╪══════════════╪═════════════════╪═════════════════╪═══════════════╪════════╡
