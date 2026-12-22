@@ -20,7 +20,7 @@ Its limits:
 - Its results were never compared with an external power meter. [The validation
   page](validation.md) gives the errors measured so far. The power reading arrives about 100 ms
   late, so regions longer than 100 ms can be wrong too. On an A100, the power of a 300 ms
-  region reads 16% low. See [Limits](../README.md#limits).
+  region under load reads 23% low. See [Limits](../README.md#limits).
 
 ## Summary
 
