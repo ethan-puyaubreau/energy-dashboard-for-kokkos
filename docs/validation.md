@@ -5,8 +5,8 @@ In short:
 
 - The total energy of a run of several seconds agrees with the energy counter of an A100
   within about 1%.
-- The split between regions is wrong for regions of 100 ms or less, and still off by several
-  percent at 1 s.
+- The split between regions is wrong for regions of 100 ms or less. A region under load reads
+  about 7% low at 1 s and 1% low at 10 s on an A100.
 - The connector slows down a program that launches many small kernels. This can change which
   of two solvers looks cheaper.
 
@@ -17,8 +17,8 @@ No external power meter was used. Every reference on this page comes from the GP
 | GPU | Driver | Kokkos | Tests |
 | :--- | :--- | :--- | :--- |
 | RTX 3080 Ti, Windows desktop, WSL2 | 610.88 | 5.2.2 | Duration sweep (4 runs), 3 s steps (3 runs), effect of reading the sensor on the energy counter (3 runs) |
-| A100 SXM4, GPU 0 of a shared node | 610.43 | 5.2.2 | Regions of 100 ms to 3 s (6 runs), 3 s steps (3 runs) |
-| A100 SXM4, GPU 2 of the same node | 610.43 | 5.2.2 | Cost of the connector (4 runs) |
+| A100 SXM4, GPU 0 of a shared node | 610.43 | 5.2.2 | 3 s steps (3 runs), total energy against the counter (6 runs) |
+| A100 SXM4, GPU 2 of the same node | 610.43 | 5.2.2 | Duration sweep (4 runs), cost of the connector (4 runs) |
 | A100 SXM4, GPU 2 of the same node | 610.43 | 5.2.1 | MueLu, Trilinos 17.2.1 (5 runs per case) |
 | H100 PCIe | 595.58 | none | Replay of 2 recordings |
 | GH200, two nodes | 610.43 | none | Replay of 2 recordings per node |
@@ -32,8 +32,8 @@ load, in October 2026. The samples were thinned to one every 20 ms, then analyze
 integration rule. The start of each pulse was not recorded, so the pulses are placed at equal
 distances.
 
-GPU 0 of the A100 node ran near 1095 MHz, while GPU 2 reached 1410 MHz. Its power in Watts is
-therefore not typical of an A100: 104.7 W under this load, 58.3 W at rest.
+GPU 0 of the A100 node ran near 1095 MHz, while GPU 2 reached 1410 MHz. The power of GPU 0 in
+Watts is therefore not typical of an A100: 104.7 W under its load, 58.3 W at rest.
 
 ## How fast the reading follows the load
 
@@ -44,16 +44,18 @@ With one sample every 20 ms, a time is known to about 20 ms.
 | GPU | Load starts, 50% | Load starts, 90% | Load stops, 50% | Load stops, 90% |
 | :--- | ---: | ---: | ---: | ---: |
 | RTX 3080 Ti | 186 ms (103 to 188) | 403 ms (288 to 486) | 87 ms (86 to 103) | 1986 ms (1887 to 2003) |
-| A100 | 93 ms (67 to 218) | 168 ms (67 to 218) | 117 ms (67 to 169) | 142 ms (67 to 217) |
+| A100, GPU 0 | 93 ms (67 to 218) | 168 ms (67 to 218) | 117 ms (67 to 169) | 142 ms (67 to 217) |
 | H100 PCIe (replay) | 77 ms (21 to 115) | 117 ms (74 to 635) | 53 ms (0 to 111) | 134 ms (78 to 145) |
 | GH200, node 1 (replay) | 87 ms (42 to 130) | 96 ms (84 to 130) | 66 ms (29 to 105) | 73 ms (45 to 129) |
 | GH200, node 2 (replay) | 93 ms (47 to 137) | 103 ms (61 to 162) | 63 ms (33 to 128) | 105 ms (60 to 228) |
 
-The reading covers half of a change after 0.05 to 0.2 s (medians), depending on the card. In the later duration sweep on the RTX 3080 Ti,
-it crosses the middle of a step after 101 to 137 ms (medians of 4 runs).
+The reading covers half of a change after 0.05 to 0.2 s (medians), depending on the card. In the later duration
+sweeps, it crosses the middle of a step after 101 to 137 ms on the RTX 3080 Ti, and after 94 to
+175 ms on GPU 2 of the A100 node (medians of 4 runs each).
 
 The 2 s on the RTX 3080 Ti is mostly not a delay of the reading: after a load, the card itself
-draws about 147 W for 2 s before it settles.
+draws about 147 W for 2 s before it settles. GPU 2 of the A100 node does the same: it stays at
+1410 MHz and draws about 74 W for almost 2 s, then drops to 1095 MHz and 59 W.
 
 ## How long a region must be
 
@@ -65,24 +67,24 @@ is wrong. Each cell is a median, then the lowest and highest run.
 
 | Length | RTX 3080 Ti, hot error (%) | RTX 3080 Ti, cold error (%) | RTX 3080 Ti, separation | A100, hot error (%) | A100, cold error (%) | A100, separation |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 ms | -41.8 (-48.8 to -32.1) | 89.9 (59.7 to 119.2) | -0.18 (-0.28 to -0.16) | -28.1 (-35.7 to -20.4) | 50.0 (35.2 to 64.0) | -0.26 (-0.61 to 0.10) |
-| 300 ms | -19.5 (-22.5 to -16.4) | 70.1 (64.0 to 75.3) | 0.26 (0.25 to 0.28) | -17.2 (-18.6 to -11.6) | 30.2 (20.3 to 32.3) | 0.23 (0.17 to 0.48) |
-| 1 s | -8.1 (-12.8 to -3.9) | 40.8 (38.7 to 43.5) | 0.62 (0.56 to 0.68) | -5.4 (-7.0 to -4.8) | 9.5 (8.3 to 12.1) | 0.76 (0.69 to 0.79) |
-| 3 s | -7.5 (-12.1 to -1.5) | 21.8 (20.6 to 22.7) | 0.75 (0.68 to 0.84) | -1.7 (-2.2 to -1.0) | 2.9 (2.5 to 3.4) | 0.93 (0.91 to 0.94) |
+| 100 ms | -41.8 (-48.8 to -32.1) | 89.9 (59.7 to 119.2) | -0.18 (-0.28 to -0.16) | -40.6 (-52.1 to -32.0) | 152.1 (125.2 to 178.2) | -0.31 (-0.60 to -0.05) |
+| 300 ms | -19.5 (-22.5 to -16.4) | 70.1 (64.0 to 75.3) | 0.26 (0.25 to 0.28) | -23.3 (-23.4 to -22.0) | 96.2 (90.7 to 97.7) | 0.21 (0.20 to 0.25) |
+| 1 s | -8.1 (-12.8 to -3.9) | 40.8 (38.7 to 43.5) | 0.62 (0.56 to 0.68) | -7.1 (-8.2 to -6.8) | 46.7 (46.4 to 49.1) | 0.68 (0.65 to 0.68) |
+| 3 s | -7.5 (-12.1 to -1.5) | 21.8 (20.6 to 22.7) | 0.75 (0.68 to 0.84) | -3.7 (-4.4 to -3.6) | 24.4 (23.6 to 24.5) | 0.83 (0.82 to 0.84) |
+| 10 s | -3.0 (-15.8 to -1.4) | 6.7 (6.0 to 7.2) | 0.91 (0.71 to 0.94) | -0.9 (-1.1 to -0.8) | 7.4 (7.2 to 7.7) | 0.95 (0.95 to 0.95) |
 
-RTX 3080 Ti: 4 runs of `duration_sweep`. A100: 6 runs of another program with a different load,
-where the settled power is the end of the 3 s regions. The Limits section of the README gives the
-means of these runs, not the medians. Compare the trend of the two cards,
-not the digits. That other program also ran 3 times on the RTX 3080 Ti, and gives a separation
-of -0.53, 0.29, 0.68 and 0.81.
+Each card ran `duration_sweep` 4 times, with the same load. The A100 is GPU 2 of the node, at
+1410 MHz under load. The settled power is that of the load running alone for 30 s: 184 W (hot) and
+59 W (cold) on the A100, 302 to 311 W and 115 to 116 W on the RTX 3080 Ti.
 
 What this means for you:
 
 - **100 ms or less:** do not compare regions. The order itself is usually wrong at 100 ms.
-- **300 ms:** the report shows about a quarter of the real difference.
-- **1 s:** the order is right in every run, and the report shows about 60 to 75% of the difference.
-- **3 s:** on the A100 the error is 2 to 3%. On the RTX 3080 Ti a cold region still reads 22% high,
-  in part because the card really draws that power.
+- **300 ms:** the order is right, but the report shows only 20 to 28% of the real difference.
+- **1 s:** the order is right in every run, and the report shows 56 to 68% of the difference.
+- **3 s:** on the A100, a hot region reads about 4% low. A cold region that follows a hot one still
+  reads 22 to 24% high on both cards, in part because the card really draws that power.
+- **10 s:** on the A100, a hot region reads about 1% low and a cold one 7% high.
 
 The README gives [the full sweep](../README.md#how-short-can-a-block-be),
 from 1 ms to 10 s.
@@ -161,8 +163,8 @@ time differs between them, the comparison of their energy is biased.
   kernel therefore costs more than its work alone.
 - **Short regions.** The report has no error bar, and its note covers only events shorter than
   about 100 ms. Regions of 100 ms to 1 s get no warning.
-- **The A100 errors by length come from one GPU at a low clock** (GPU 0, near 1095 MHz). They were
-  not measured again at 1410 MHz.
+- **The errors by length come from one load and one card of each model.** Another load
+  or another card can give other errors.
 - **One GPU per run.** No test on this page covers several GPUs or several MPI ranks.
 
 ## How to run it again
@@ -171,9 +173,10 @@ time differs between them, the comparison of their energy is biased.
 | :--- | :--- |
 | Errors by length, on your GPU | `benchmark/duration_sweep` and `benchmark/sweep_report.py`, with the commands of [the README](../README.md#how-short-can-a-block-be) |
 | RTX 3080 Ti table | `python3 benchmark/sweep_report.py --summarize benchmark/results/rtx3080ti/sweep.csv` |
+| A100 table | `python3 benchmark/sweep_report.py --summarize benchmark/results/a100/sweep.csv` |
 | Share of idle power in the H100 example | `energy-dashboard-for-kokkos analyze examples/h100_arborx_fdbscan`: 94.5 W times the duration of `HalfTraversal`, divided by its energy |
 | MueLu | The driver options below, once with `KOKKOS_TOOLS_LIBS` set and once without |
-| A100 errors, steps, replays, counter checks, cost per kernel | Not in this repository yet: the programs, the scripts and the raw data are missing |
+| Steps, replays, counter checks, cost per kernel | Not in this repository yet: the programs, the scripts and the raw data are missing |
 
 The MueLu runs use `scaling-gpu.xml` from `packages/muelu/test/scaling` in Trilinos, one GPU and
 one rank:
