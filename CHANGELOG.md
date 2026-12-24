@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Results of the same benchmark on an A100 at 1410 MHz. A block under load reads 7% low at 1 s,
   4% low at 3 s and 1% low at 10 s (medians of 4 runs). They replace the A100 errors measured
   on a GPU at a lower clock.
+- Results of the same benchmark on an H100 PCIe. A block under load reads 6% low at 1 s and 3% low
+  at 3 s and 10 s (medians of 3 runs). One run on a second H100 PCIe shows larger errors.
 - A validation page, `docs/validation.md`, with the measured errors, what is not validated and
   how to run the tests again. On an A100, the total energy agrees with the NVML energy counter
   within -0.8% to +1.3% (10 blocks, 4 or 6 runs each).
