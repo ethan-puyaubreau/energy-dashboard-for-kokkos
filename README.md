@@ -226,16 +226,19 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
   at the same phase as the sensor window. The report prints the share of events shorter
   than about 100 ms so this is never silent.
 - The reading also arrives about 100 ms late, so regions longer than 100 ms are affected
-  too, and the report has no note for them. On an A100 that alternates load and sleep of
-  equal length (6 runs), the power of the load regions reads 2% below its settled level for
-  3 s regions, 6% below for 1 s and 16% below for 300 ms. At 100 ms the load regions read
-  less power than the sleep regions. [How short can a block be?](#how-short-can-a-block-be)
-  gives the figures for an RTX 3080 Ti, from 1 ms to 10 s.
+  too, and the report has no note for them. On an A100 that alternates load and near rest for
+  the same length of time (medians of 4 runs), the power of the load regions reads 4% below its
+  settled level for 3 s regions, 7% below for 1 s and 23% below for 300 ms. At 100 ms the load
+  regions read less power than the others. [How short can a block be?](#how-short-can-a-block-be)
+  gives the figures for an A100 and an RTX 3080 Ti, from 1 ms to 10 s.
 - On an RTX 3080 Ti (driver 610.88), reading instant power every 20 ms makes the NVML
   energy counter lose energy. Do not read that counter with another tool during a run.
 - Overlapping blocks share energy equally because a device reports a single power
   value. With the default Kokkos global fencing, kernels do not overlap and this
   rule never applies.
+
+[How far can you trust the results?](docs/validation.md) gives the measured errors, what is not
+validated, and how to run the tests again.
 
 Other tools read GPU power or energy, and some fit your case better (AMD or Intel GPUs, large
 MPI runs, code without Kokkos). See [how this tool compares to others](docs/comparison.md).
@@ -257,6 +260,8 @@ steady: no external power meter was used.
 **Separation** is the hot power minus the cold power in the report, divided by the same
 difference between the references. At 1, the report fully tells the blocks apart. At 0,
 both blocks read the same power. Below 0, the cold block reads more power than the hot one.
+
+### On an RTX 3080 Ti
 
 | Phase length D | Separation | Hot error (%) | Cold error (%) |
 | ---: | ---: | ---: | ---: |
@@ -306,8 +311,44 @@ used the current connector, which samples only the GPU of the process. It gives 
 separation of 0.66 at 1 s, 0.81 at 3 s and 0.94 at 10 s. It is not in the table above.
 
 The tables of the 6 runs and the CSV file of the 4 runs are in
-[`benchmark/results/rtx3080ti`](benchmark/results/rtx3080ti). To run the sweep on your GPU
-(about 12 minutes, with nothing else on the GPU), build the connector as shown above, then:
+[`benchmark/results/rtx3080ti`](benchmark/results/rtx3080ti).
+
+### On an A100
+
+| Phase length D | Separation | Hot error (%) | Cold error (%) |
+| ---: | ---: | ---: | ---: |
+| 1 ms | 0.00 (0.00 to 0.00) | -28.7 (-28.8 to -28.7) | 123.9 (123.6 to 124.0) |
+| 3 ms | 0.00 (0.00 to 0.00) | -31.4 (-31.5 to -31.4) | 115.3 (115.2 to 115.3) |
+| 10 ms | 0.00 (0.00 to 0.00) | -30.7 (-30.8 to -30.5) | 117.6 (117.4 to 118.2) |
+| 30 ms | 0.00 (0.00 to 0.01) | -30.8 (-32.9 to -29.5) | 117.1 (110.8 to 119.8) |
+| 100 ms | -0.31 (-0.60 to -0.05) | -40.6 (-52.1 to -32.0) | 152.1 (125.2 to 178.2) |
+| 300 ms | 0.21 (0.20 to 0.25) | -23.3 (-23.4 to -22.0) | 96.2 (90.7 to 97.7) |
+| 1000 ms | 0.68 (0.65 to 0.68) | -7.1 (-8.2 to -6.8) | 46.7 (46.4 to 49.1) |
+| 3000 ms | 0.83 (0.82 to 0.84) | -3.7 (-4.4 to -3.6) | 24.4 (23.6 to 24.5) |
+| 10000 ms | 0.95 (0.95 to 0.95) | -0.9 (-1.1 to -0.8) | 7.4 (7.2 to 7.7) |
+
+Each cell is the median of 4 runs, then the lowest and highest run. Setup: one A100 SXM4 40 GB
+of a shared node (GPU 2), driver 610.43, CUDA 12.9, Kokkos 5.2.2, current connector. A check every
+second found no other compute process on the GPU. The references are 184 W (hot) and 59 W (cold).
+Between the start and the end of a run, the hot reference changed by -0.7% to -0.8%, and the
+cold one by 0.0% to -0.4%.
+
+- The order of the two blocks is right from 300 ms, but at 300 ms the report shows only about
+  20% of the real difference.
+- A hot block needs 3 s to read within 5% of its reference, and 10 s to read within about 1%.
+- The reading crosses the middle of a step (122 W) 94 to 175 ms after the step (medians of the
+  4 runs). It changes every 100 ms.
+- After a hot block, the GPU stays at 1410 MHz and draws about 74 W for almost 2 s. It then
+  drops to 1095 MHz and 59 W. Part of the cold error is therefore power that the GPU really
+  draws.
+
+The tables of the 4 runs and their CSV file are in
+[`benchmark/results/a100`](benchmark/results/a100).
+
+### On your GPU
+
+The sweep takes about 12 minutes, with nothing else on the GPU. Build the connector as shown
+above, then:
 
 ```bash
 KOKKOS_DIR=/path/to/lib/cmake/Kokkos benchmark/build.sh
