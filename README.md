@@ -230,7 +230,7 @@ do not add them. `gpu_uuids` in `metadata.json` tells which GPU a rank used.
   the same length of time (medians of 4 runs), the power of the load regions reads 4% below its
   settled level for 3 s regions, 7% below for 1 s and 23% below for 300 ms. At 100 ms the load
   regions read less power than the others. [How short can a block be?](#how-short-can-a-block-be)
-  gives the figures for an A100 and an RTX 3080 Ti, from 1 ms to 10 s.
+  gives the figures for an A100, an H100 PCIe and an RTX 3080 Ti, from 1 ms to 10 s.
 - On an RTX 3080 Ti (driver 610.88), reading instant power every 20 ms makes the NVML
   energy counter lose energy. Do not read that counter with another tool during a run.
 - Overlapping blocks share energy equally because a device reports a single power
@@ -344,6 +344,39 @@ cold one by 0.0% to -0.4%.
 
 The tables of the 4 runs and their CSV file are in
 [`benchmark/results/a100`](benchmark/results/a100).
+
+### On an H100
+
+| Phase length D | Separation | Hot error (%) | Cold error (%) |
+| ---: | ---: | ---: | ---: |
+| 1 ms | 0.00 (0.00 to 0.00) | -30.9 (-31.1 to -30.2) | 69.5 (69.3 to 70.9) |
+| 3 ms | 0.00 (0.00 to 0.00) | -31.6 (-31.9 to -31.2) | 68.1 (67.4 to 68.4) |
+| 10 ms | 0.00 (0.00 to 0.00) | -30.6 (-30.8 to -29.8) | 70.6 (70.3 to 71.8) |
+| 30 ms | -0.04 (-0.05 to -0.01) | -30.9 (-31.6 to -30.6) | 74.5 (72.0 to 75.3) |
+| 100 ms | -0.34 (-0.80 to 0.13) | -39.9 (-54.0 to -26.0) | 96.8 (62.9 to 129.9) |
+| 300 ms | 0.51 (0.30 to 0.60) | -15.1 (-21.3 to -12.1) | 34.6 (28.4 to 49.3) |
+| 1000 ms | 0.82 (0.78 to 0.86) | -6.1 (-7.1 to -4.9) | 11.3 (8.3 to 15.0) |
+| 3000 ms | 0.93 (0.91 to 0.93) | -2.9 (-3.6 to -2.6) | 4.1 (3.4 to 4.3) |
+| 10000 ms | 0.95 (0.95 to 0.95) | -2.8 (-2.9 to -2.2) | 1.1 (0.8 to 1.4) |
+
+Each cell is the median of 3 runs, then the lowest and highest run. Setup: one H100 PCIe of a
+shared node, driver 595.58, CUDA 12.9, Kokkos 5.2.2, current connector. A check every second
+found no other compute process on the GPU, which stayed at 1755 MHz under load. The references
+are 250 to 254 W (hot) and 102 to 103 W (cold). Between the start and the end of a run, the hot
+reference fell by 2.2% to 3.2% and the cold one by 0.8% to 2.5%. Treat a smaller error as
+unresolved.
+
+- At 100 ms, the order of the two blocks is wrong in 2 of the 3 runs. From 300 ms, it is right
+  in every run.
+- The report shows about 50% of the real difference at 300 ms, 80% at 1 s, and 95% at 10 s.
+- A hot block reads about 6% low at 1 s and 3% low from 3 s.
+- The cold error is smaller than on the A100: 11% at 1 s and 4% at 3 s, against 47% and 24%.
+
+A second H100 PCIe, in another node, gives a smaller separation from 1 s in its only run: 0.75 at 1 s,
+0.81 at 3 s and 0.88 at 10 s. It is not in the table above. The cause is not known.
+
+The tables of the 4 runs (run 4 is the second card) and their CSV file are in
+[`benchmark/results/h100`](benchmark/results/h100).
 
 ### On your GPU
 
